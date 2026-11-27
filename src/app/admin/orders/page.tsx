@@ -611,9 +611,12 @@ export default function AdminOrdersPage() {
   }).length;
 
   // Helper for Indian Standard Time YYYY-MM-DD
-  const toISTDateString = (isoString: string) => {
+  const toISTDateString = (isoString?: string | null) => {
+    if (!isoString) return '';
     try {
-      return new Date(isoString).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const d = new Date(isoString);
+      if (isNaN(d.getTime())) return '';
+      return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
     } catch {
       return '';
     }
@@ -943,6 +946,9 @@ export default function AdminOrdersPage() {
                           showToast("Deselected Today's orders", 'success');
                         } else {
                           setSelectedOrderIds(todayConfirmedIds);
+                          if (filterDateMode !== 'today' && filterDateMode !== 'all') {
+                            setFilterDateMode('today');
+                          }
                           showToast(
                             `✓ Selected ${todayConfirmedIds.length} Confirmed orders from Today (${todayIST}) ready for printing`,
                             'success'

@@ -58,9 +58,12 @@ export default function ShippingLabelPrintModal({
   const todayIST = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   const yesterdayIST = new Date(Date.now() - 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
-  const toIST = (iso: string) => {
+  const toIST = (iso?: string | null) => {
+    if (!iso) return '';
     try {
-      return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
     } catch {
       return '';
     }
