@@ -110,6 +110,8 @@ export default function AdminOrdersPage() {
   const [error, setError] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [filterCourier, setFilterCourier] = useState<string>('all');
+  const [filterDateMode, setFilterDateMode] = useState<'all' | 'today' | 'yesterday' | 'last_7_days' | 'custom'>('all');
+  const [customFilterDate, setCustomFilterDate] = useState<string>('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
   const [generatingLabelId, setGeneratingLabelId] = useState<string | null>(null);
@@ -608,6 +610,30 @@ export default function AdminOrdersPage() {
     return s.includes('dtdc');
   }).length;
 
+  // Helper for Indian Standard Time YYYY-MM-DD
+  const toISTDateString = (isoString: string) => {
+    try {
+      return new Date(isoString).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    } catch {
+      return '';
+    }
+  };
+
+  const todayIST = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const yesterdayIST = new Date(Date.now() - 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const sevenDaysAgoDate = new Date(Date.now() - 7 * 86400000);
+
+  const todayOrders = orders.filter((o) => toISTDateString(o.created_at) === todayIST);
+  const todayConfirmedOrders = todayOrders.filter(isConfirmedPaidOrder);
+
+  const yesterdayOrders = orders.filter((o) => toISTDateString(o.created_at) === yesterdayIST);
+  const yesterdayConfirmedOrders = yesterdayOrders.filter(isConfirmedPaidOrder);
+
+  const last7DaysOrders = orders.filter((o) => {
+    const d = new Date(o.created_at);
+    return d >= sevenDaysAgoDate;
+  });
+
   const filteredOrders = orders.filter((o) => {
     // 1. Status filter
     if (filterStatus !== 'all' && o.order_status.toLowerCase() !== filterStatus.toLowerCase()) {
@@ -628,6 +654,17 @@ export default function AdminOrdersPage() {
       } else if (filterCourier === 'dtdc') {
         if (!s.includes('dtdc')) return false;
       }
+    }
+
+    // 3. Date filter
+    if (filterDateMode === 'today') {
+      if (toISTDateString(o.created_at) !== todayIST) return false;
+    } else if (filterDateMode === 'yesterday') {
+      if (toISTDateString(o.created_at) !== yesterdayIST) return false;
+    } else if (filterDateMode === 'last_7_days') {
+      if (new Date(o.created_at) < sevenDaysAgoDate) return false;
+    } else if (filterDateMode === 'custom' && customFilterDate) {
+      if (toISTDateString(o.created_at) !== customFilterDate) return false;
     }
 
     return true;
@@ -768,6 +805,97 @@ export default function AdminOrdersPage() {
         </button>
       </div>
 
+      {/* ─── Date-Wise Quick Filters ─── */}
+      <div className="flex items-center gap-1.5 sm:gap-2 mb-4 overflow-x-auto pb-1 sm:flex-wrap text-xs no-scrollbar">
+        <span className="text-[#7A6F66] font-semibold text-[11px] uppercase tracking-wider mr-1 whitespace-nowrap flex items-center gap-1">
+          <span>📅 Date:</span>
+        </span>
+        <button
+          type="button"
+          onClick={() => setFilterDateMode('all')}
+          className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+            filterDateMode === 'all'
+              ? 'bg-[#2C241E] text-white font-semibold shadow-xs'
+              : 'border border-[#E8E0D5] bg-white text-[#6B5744] hover:bg-[#FAF8F5]'
+          }`}
+        >
+          All Dates ({orders.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setFilterDateMode('today')}
+          className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-all inline-flex items-center gap-1.5 cursor-pointer ${
+            filterDateMode === 'today'
+              ? 'bg-[#065F46] text-white shadow-xs'
+              : 'border border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46] hover:bg-[#D1FAE5]'
+          }`}
+        >
+          <span>⚡ Today</span>
+          <span className="text-[11px] opacity-90 font-mono">
+            ({todayOrders.length}{todayConfirmedOrders.length > 0 ? ` • ${todayConfirmedOrders.length} Confirmed` : ''})
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setFilterDateMode('yesterday')}
+          className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all inline-flex items-center gap-1.5 cursor-pointer ${
+            filterDateMode === 'yesterday'
+              ? 'bg-[#7B5B3A] text-white shadow-xs'
+              : 'border border-[#E8E0D5] bg-white text-[#7B5B3A] hover:bg-[#FAF8F5]'
+          }`}
+        >
+          <span>Yesterday ({yesterdayOrders.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setFilterDateMode('last_7_days')}
+          className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all inline-flex items-center gap-1.5 cursor-pointer ${
+            filterDateMode === 'last_7_days'
+              ? 'bg-[#2C241E] text-white shadow-xs'
+              : 'border border-[#E8E0D5] bg-white text-[#6B5744] hover:bg-[#FAF8F5]'
+          }`}
+        >
+          <span>Last 7 Days ({last7DaysOrders.length})</span>
+        </button>
+
+        {/* Custom Date Picker */}
+        <div
+          className={`inline-flex items-center gap-1.5 border rounded-full px-2.5 py-0.5 text-xs transition-all ${
+            filterDateMode === 'custom'
+              ? 'bg-[#7B5B3A]/10 border-[#7B5B3A] text-[#7B5B3A] font-bold shadow-xs'
+              : 'bg-white border-[#E8E0D5] text-[#7A6F66]'
+          }`}
+        >
+          <span className="text-[11px] font-semibold whitespace-nowrap">Pick Date:</span>
+          <input
+            type="date"
+            value={customFilterDate}
+            onChange={(e) => {
+              setCustomFilterDate(e.target.value);
+              if (e.target.value) {
+                setFilterDateMode('custom');
+              } else {
+                setFilterDateMode('all');
+              }
+            }}
+            className="text-xs bg-transparent text-[#2C241E] font-medium outline-none cursor-pointer"
+          />
+          {filterDateMode === 'custom' && customFilterDate && (
+            <button
+              type="button"
+              onClick={() => {
+                setCustomFilterDate('');
+                setFilterDateMode('all');
+              }}
+              className="text-xs text-[#999] hover:text-[#2C241E] px-1 font-bold cursor-pointer"
+              title="Clear custom date"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* ─── Orders Content Area ─── */}
       <div className="bg-white border border-[#E8E0D5] rounded-xl p-3 sm:p-5 mb-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
         {loading ? (
@@ -794,12 +922,54 @@ export default function AdminOrdersPage() {
                 confirmedInFilter.length > 0 &&
                 confirmedInFilter.every((o) => selectedOrderIds.includes(o.id));
 
+              const allTodayConfirmedSelected =
+                todayConfirmedOrders.length > 0 &&
+                todayConfirmedOrders.every((o) => selectedOrderIds.includes(o.id));
+
               return (
                 <div className="flex items-center justify-between bg-[#FAF8F5] border border-[#E8E0D5] rounded-xl px-3.5 py-2.5 mb-3.5 flex-wrap gap-2 text-xs">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-bold text-[#2C241E] text-xs flex items-center gap-1.5">
                       <span>☑️ Quick Select:</span>
                     </span>
+
+                    {/* 1-CLICK SELECT TODAY'S CONFIRMED ORDERS */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const todayConfirmedIds = todayConfirmedOrders.map((o) => o.id);
+                        if (allTodayConfirmedSelected) {
+                          setSelectedOrderIds((prev) => prev.filter((id) => !todayConfirmedIds.includes(id)));
+                          showToast("Deselected Today's orders", 'success');
+                        } else {
+                          setSelectedOrderIds(todayConfirmedIds);
+                          showToast(
+                            `✓ Selected ${todayConfirmedIds.length} Confirmed orders from Today (${todayIST}) ready for printing`,
+                            'success'
+                          );
+                        }
+                      }}
+                      disabled={todayConfirmedOrders.length === 0}
+                      className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed ${
+                        allTodayConfirmedSelected
+                          ? 'bg-[#065F46] text-white shadow-xs ring-2 ring-[#065F46]/30'
+                          : 'bg-emerald-50 hover:bg-emerald-100 text-[#065F46] border border-emerald-300'
+                      }`}
+                      title="Select only Today's confirmed and paid orders for instant shipping label printing"
+                    >
+                      <span>⚡ Today's Confirmed</span>
+                      <span
+                        className={`px-1.5 py-0.2 rounded-full text-[10.5px] font-mono font-black ${
+                          allTodayConfirmedSelected
+                            ? 'bg-white text-[#065F46]'
+                            : 'bg-emerald-200 text-[#065F46]'
+                        }`}
+                      >
+                        {todayConfirmedOrders.length}
+                      </span>
+                    </button>
+
+                    {/* SELECT CONFIRMED IN CURRENT VIEW */}
                     <button
                       type="button"
                       onClick={() => toggleSelectAll(filteredOrders, true)}
@@ -808,9 +978,9 @@ export default function AdminOrdersPage() {
                           ? 'bg-[#2E7D32] text-white shadow-xs'
                           : 'bg-white hover:bg-[#E8F5E9] text-[#2E7D32] border border-[#C8E6C9]'
                       }`}
-                      title="Select only confirmed and paid orders, skipping unpaid checkout attempts"
+                      title="Select only confirmed and paid orders in current filter, skipping unpaid checkout attempts"
                     >
-                      <span>✓ Confirmed Only</span>
+                      <span>✓ Confirmed In View</span>
                       <span
                         className={`px-1.5 py-0.2 rounded-full text-[10.5px] font-mono ${
                           allConfirmedSelected
@@ -821,14 +991,16 @@ export default function AdminOrdersPage() {
                         {confirmedInFilter.length}
                       </span>
                     </button>
+
                     <button
                       type="button"
                       onClick={() => toggleSelectAll(filteredOrders, false)}
                       className="px-3 py-1.5 rounded-lg bg-white hover:bg-gray-100 text-[#5C4A3C] border border-[#E8E0D5] font-semibold text-xs transition-colors cursor-pointer active:scale-95"
                       title="Select all orders in current filter including unpaid"
                     >
-                      All ({filteredOrders.length})
+                      All In View ({filteredOrders.length})
                     </button>
+
                     {selectedOrderIds.length > 0 && (
                       <button
                         type="button"
@@ -840,11 +1012,31 @@ export default function AdminOrdersPage() {
                     )}
                   </div>
 
-                  {selectedOrderIds.length > 0 && (
-                    <div className="text-xs text-[#7B5B3A] font-bold">
-                      {selectedOrderIds.length} of {filteredOrders.length} selected
-                    </div>
-                  )}
+                  {/* 1-CLICK DIRECT PRINT TODAY'S LABELS BUTTON */}
+                  <div className="flex items-center gap-2">
+                    {todayConfirmedOrders.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPrintingOrders(todayConfirmedOrders);
+                          showToast(`🖨️ Loaded ${todayConfirmedOrders.length} of Today's confirmed orders for printing`, 'success');
+                        }}
+                        className="px-3.5 py-1.5 rounded-lg bg-[#2C241E] hover:bg-[#43362A] text-white font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 shadow-sm active:scale-95"
+                        title="Open Print Modal directly for Today's confirmed orders without manual selection"
+                      >
+                        <span>🖨️ Print Today's Labels</span>
+                        <span className="bg-[#E5D2BA] text-[#2C241E] px-1.5 py-0.2 rounded-full text-[10.5px] font-mono font-black">
+                          {todayConfirmedOrders.length}
+                        </span>
+                      </button>
+                    )}
+
+                    {selectedOrderIds.length > 0 && (
+                      <div className="text-xs text-[#7B5B3A] font-bold">
+                        {selectedOrderIds.length} of {filteredOrders.length} selected
+                      </div>
+                    )}
+                  </div>
                 </div>
               );
             })()}

@@ -53,8 +53,30 @@ export default function ShippingLabelPrintModal({
     return confirmedOrders.length > 0;
   });
 
-  const activeOrders =
+  const [dateSubFilter, setDateSubFilter] = useState<'all' | 'today' | 'yesterday'>('all');
+
+  const todayIST = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const yesterdayIST = new Date(Date.now() - 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
+  const toIST = (iso: string) => {
+    try {
+      return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    } catch {
+      return '';
+    }
+  };
+
+  const baseOrders =
     filterConfirmedOnly && confirmedOrders.length > 0 ? confirmedOrders : orders;
+
+  const todayCount = baseOrders.filter((o) => toIST(o.created_at) === todayIST).length;
+  const yesterdayCount = baseOrders.filter((o) => toIST(o.created_at) === yesterdayIST).length;
+
+  const activeOrders = baseOrders.filter((o) => {
+    if (dateSubFilter === 'today') return toIST(o.created_at) === todayIST;
+    if (dateSubFilter === 'yesterday') return toIST(o.created_at) === yesterdayIST;
+    return true;
+  });
 
   useEffect(() => {
     setMounted(true);
@@ -347,6 +369,58 @@ export default function ShippingLabelPrintModal({
                   ? `Include Pending (${orders.length})`
                   : `Filter to Confirmed (${confirmedOrders.length})`}
               </button>
+            </div>
+          )}
+
+          {/* Quick Date-wise Print Filter inside modal */}
+          {(todayCount > 0 || yesterdayCount > 0) && (
+            <div className="px-5 py-2 bg-white border-b border-[#E8E0D5] flex items-center justify-between text-xs flex-wrap gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-bold text-[#2C241E] text-[11px] uppercase tracking-wider flex items-center gap-1 mr-1">
+                  <span>📅 Filter Date:</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setDateSubFilter('all')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                    dateSubFilter === 'all'
+                      ? 'bg-[#2C241E] text-white shadow-xs'
+                      : 'bg-[#FAF8F5] text-[#5C4A3C] hover:bg-gray-100 border border-[#E8E0D5]'
+                  }`}
+                >
+                  All ({baseOrders.length})
+                </button>
+                {todayCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDateSubFilter('today')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                      dateSubFilter === 'today'
+                        ? 'bg-[#065F46] text-white shadow-xs'
+                        : 'bg-emerald-50 text-[#065F46] hover:bg-emerald-100 border border-emerald-300'
+                    }`}
+                  >
+                    <span>⚡ Today Only</span>
+                    <span className="font-mono text-[10.5px]">({todayCount})</span>
+                  </button>
+                )}
+                {yesterdayCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDateSubFilter('yesterday')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                      dateSubFilter === 'yesterday'
+                        ? 'bg-[#7B5B3A] text-white shadow-xs'
+                        : 'bg-[#FAF8F5] text-[#7B5B3A] hover:bg-gray-100 border border-[#E8E0D5]'
+                    }`}
+                  >
+                    <span>Yesterday ({yesterdayCount})</span>
+                  </button>
+                )}
+              </div>
+              <div className="text-[11px] text-[#7A6F66] font-medium">
+                Printing <strong>{activeOrders.length}</strong> {activeOrders.length === 1 ? 'label' : 'labels'}
+              </div>
             </div>
           )}
 
