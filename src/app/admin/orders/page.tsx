@@ -273,7 +273,7 @@ export default function AdminOrdersPage() {
 
   const isConfirmedPaidOrder = (order: Order) => {
     const isPaid = order.payment_status?.toLowerCase() === 'paid';
-    const isConfirmedStatus = ['confirmed', 'processing', 'shipped'].includes(
+    const isConfirmedStatus = ['confirmed', 'processing'].includes(
       order.order_status?.toLowerCase()
     );
     return (isPaid || isConfirmedStatus) && order.order_status?.toLowerCase() !== 'cancelled';
@@ -651,11 +651,8 @@ export default function AdminOrdersPage() {
     const d = new Date(o.created_at);
     return !isNaN(d.getTime()) && d >= yesterday6PMDate;
   });
-  const cutoff6pmReadyOrders = cutoff6pmOrders.filter(isReadyToShipOrder);
 
   const todayOrders = orders.filter((o) => toISTDateString(o.created_at) === todayIST);
-  const todayConfirmedOrders = todayOrders.filter(isConfirmedPaidOrder);
-
   const yesterdayOrders = orders.filter((o) => toISTDateString(o.created_at) === yesterdayIST);
 
   const last7DaysOrders = orders.filter((o) => {
@@ -713,269 +710,317 @@ export default function AdminOrdersPage() {
   return (
     <div>
       {/* ─── Page Header ─── */}
-      <div className="flex items-center justify-between mb-5 max-sm:flex-col max-sm:items-start max-sm:gap-3">
+      <div className="flex items-center justify-between mb-4 max-sm:flex-col max-sm:items-start max-sm:gap-2.5">
         <div>
-          <h2 className="font-serif text-2xl sm:text-[26px] text-[#2C241E] m-0 mb-1 font-semibold">
-            Customer Orders & Payments
+          <h2 className="font-serif text-2xl sm:text-[26px] text-[#2C241E] m-0 font-semibold tracking-tight">
+            Customer Orders
           </h2>
-          <p className="text-xs sm:text-sm text-[#7A6F66] m-0">
-            Track customer orders, full shipping addresses, Razorpay transactions, and courier dispatches.
+          <p className="text-xs text-[#7A6F66] m-0 mt-0.5">
+            Manage daily dispatches, shipping labels, and payment status.
           </p>
         </div>
         <button
           type="button"
           onClick={fetchOrders}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg border border-[#E8E0D5] bg-white text-[#2C241E] hover:bg-[#F8F5F0] transition-colors cursor-pointer shadow-xs active:scale-95"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#E8E0D5] bg-white text-[#5C4A3C] hover:bg-[#FAF8F5] hover:text-[#2C241E] transition-colors cursor-pointer active:scale-95"
         >
           <span>↺ Refresh</span>
         </button>
       </div>
 
       {error && (
-        <div className="bg-[#FFEBEE] text-[#D32F2F] border border-[#FECACA] rounded-lg p-3.5 px-4 mb-4 text-xs sm:text-sm">
+        <div className="bg-[#FFEBEE] text-[#D32F2F] border border-[#FECACA] rounded-xl p-3 px-4 mb-4 text-xs sm:text-sm">
           {error}
         </div>
       )}
 
-      {/* ─── KPI Stats Bar ─── */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
-        <div className="bg-white border border-[#E8E0D5] rounded-xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
-          <span className="text-[11px] text-[#7A6F66] uppercase tracking-[0.05em] font-semibold">
-            Total Orders
-          </span>
-          <div className="text-2xl font-bold text-[#2C241E] mt-0.5">
-            {orders.length}
-          </div>
-        </div>
-
-        <div className="bg-white border border-[#E8E0D5] rounded-xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
-          <span className="text-[11px] text-[#7A6F66] uppercase tracking-[0.05em] font-semibold">
-            Confirmed Paid Orders
-          </span>
-          <div className="text-2xl font-bold text-[#2E7D32] mt-0.5">
-            {paidCount}
-          </div>
-        </div>
-
-        <div className="bg-white border border-[#E8E0D5] rounded-xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
-          <span className="text-[11px] text-[#7A6F66] uppercase tracking-[0.05em] font-semibold">
-            Online Revenue (Razorpay)
-          </span>
-          <div className="text-2xl font-bold text-[#7B5B3A] mt-0.5">
-            {formatPrice(totalRevenue)}
-          </div>
-        </div>
-      </div>
-
-      {/* ─── Status Filter Tabs ─── */}
-      <div className="flex gap-1.5 sm:gap-2 mb-2.5 overflow-x-auto pb-1 sm:flex-wrap no-scrollbar">
-        <button
-          type="button"
-          onClick={() => {
-            setFilterStatus('ready_to_ship');
-            setFilterDateMode('all');
-          }}
-          className={`px-3 py-1.5 text-xs font-bold rounded-lg whitespace-nowrap transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-            filterStatus === 'ready_to_ship'
-              ? 'bg-[#065F46] text-white shadow-sm ring-2 ring-[#065F46]/25'
-              : readyToShipOrders.length > 0
-              ? 'border border-emerald-400 bg-emerald-50 text-[#065F46] hover:bg-emerald-100'
-              : 'border border-[#E8E0D5] bg-white text-[#2C241E] hover:bg-[#F8F5F0]'
-          }`}
-          title="All confirmed/paid orders not yet shipped — includes yesterday's after-6 PM orders + today's orders"
-        >
-          <span>📦 Ready to Ship</span>
-          <span
-            className={`px-1.5 py-0.2 rounded-full text-[10.5px] font-mono font-black ${
-              filterStatus === 'ready_to_ship'
-                ? 'bg-white text-[#065F46]'
-                : readyToShipOrders.length > 0
-                ? 'bg-[#065F46] text-white'
-                : 'bg-gray-100 text-gray-600'
-            }`}
-          >
-            {readyToShipOrders.length}
-          </span>
-        </button>
-
-        {['all', 'placed', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled'].map((st) => (
-          <button
-            key={st}
-            type="button"
-            onClick={() => setFilterStatus(st)}
-            className={`capitalize px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors cursor-pointer ${
-              filterStatus === st
-                ? 'bg-[#7B5B3A] text-white font-semibold shadow-xs'
-                : 'border border-[#E8E0D5] bg-white text-[#2C241E] hover:bg-[#F8F5F0]'
-            }`}
-          >
-            {st} ({st === 'all' ? orders.length : orders.filter((o) => o.order_status === st).length})
-          </button>
-        ))}
-      </div>
-
-      {/* ─── Courier Method Quick Filters ─── */}
-      <div className="flex items-center gap-1.5 sm:gap-2 mb-4 overflow-x-auto pb-1 sm:flex-wrap text-xs no-scrollbar">
-        <span className="text-[#7A6F66] font-semibold text-[11px] uppercase tracking-wider mr-1 whitespace-nowrap">
-          Courier:
-        </span>
-        <button
-          type="button"
-          onClick={() => setFilterCourier('all')}
-          className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
-            filterCourier === 'all'
-              ? 'bg-[#2C241E] text-white font-semibold shadow-xs'
-              : 'border border-[#E8E0D5] bg-white text-[#6B5744] hover:bg-[#FAF8F5]'
-          }`}
-        >
-          All ({orders.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setFilterCourier('speed_post')}
-          className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all inline-flex items-center gap-1.5 cursor-pointer ${
-            filterCourier === 'speed_post'
-              ? 'bg-[#1D4ED8] text-white shadow-xs'
-              : 'border border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#DBEAFE]'
-          }`}
-        >
-          <span>⚡ Speed Post</span>
-          <span className="text-[11px] opacity-80">({speedPostCount})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setFilterCourier('india_post')}
-          className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all inline-flex items-center gap-1.5 cursor-pointer ${
-            filterCourier === 'india_post'
-              ? 'bg-[#065F46] text-white shadow-xs'
-              : 'border border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46] hover:bg-[#D1FAE5]'
-          }`}
-        >
-          <span>📦 India Post</span>
-          <span className="text-[11px] opacity-80">({indiaPostCount})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setFilterCourier('dtdc')}
-          className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all inline-flex items-center gap-1.5 cursor-pointer ${
-            filterCourier === 'dtdc'
-              ? 'bg-[#7E22CE] text-white shadow-xs'
-              : 'border border-[#E9D5FF] bg-[#FAF5FF] text-[#7E22CE] hover:bg-[#F3E8FF]'
-          }`}
-        >
-          <span>🚀 DTDC Express</span>
-          <span className="text-[11px] opacity-80">({dtdcCount})</span>
-        </button>
-      </div>
-
-      {/* ─── Date-Wise Quick Filters ─── */}
-      <div className="flex items-center gap-1.5 sm:gap-2 mb-4 overflow-x-auto pb-1 sm:flex-wrap text-xs no-scrollbar">
-        <span className="text-[#7A6F66] font-semibold text-[11px] uppercase tracking-wider mr-1 whitespace-nowrap flex items-center gap-1">
-          <span>📅 Date:</span>
-        </span>
-        <button
-          type="button"
-          onClick={() => setFilterDateMode('all')}
-          className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
-            filterDateMode === 'all'
-              ? 'bg-[#2C241E] text-white font-semibold shadow-xs'
-              : 'border border-[#E8E0D5] bg-white text-[#6B5744] hover:bg-[#FAF8F5]'
-          }`}
-        >
-          All Dates ({orders.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setFilterDateMode('cutoff_6pm')}
-          className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-all inline-flex items-center gap-1.5 cursor-pointer ${
-            filterDateMode === 'cutoff_6pm'
-              ? 'bg-[#B45309] text-white shadow-xs'
-              : 'border border-amber-300 bg-amber-50 text-[#92400E] hover:bg-amber-100'
-          }`}
-          title="All orders placed since Yesterday 6:00 PM IST (matches your daily 6 PM shipping cutoff)"
-        >
-          <span>🕕 Since Yesterday 6 PM</span>
-          <span className="text-[11px] opacity-90 font-mono">
-            ({cutoff6pmOrders.length}{cutoff6pmReadyOrders.length > 0 ? ` • ${cutoff6pmReadyOrders.length} Ready` : ''})
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setFilterDateMode('today')}
-          className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-all inline-flex items-center gap-1.5 cursor-pointer ${
-            filterDateMode === 'today'
-              ? 'bg-[#065F46] text-white shadow-xs'
-              : 'border border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46] hover:bg-[#D1FAE5]'
-          }`}
-        >
-          <span>⚡ Today</span>
-          <span className="text-[11px] opacity-90 font-mono">
-            ({todayOrders.length}{todayConfirmedOrders.length > 0 ? ` • ${todayConfirmedOrders.length} Confirmed` : ''})
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setFilterDateMode('yesterday')}
-          className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all inline-flex items-center gap-1.5 cursor-pointer ${
-            filterDateMode === 'yesterday'
-              ? 'bg-[#7B5B3A] text-white shadow-xs'
-              : 'border border-[#E8E0D5] bg-white text-[#7B5B3A] hover:bg-[#FAF8F5]'
-          }`}
-        >
-          <span>Yesterday ({yesterdayOrders.length})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setFilterDateMode('last_7_days')}
-          className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all inline-flex items-center gap-1.5 cursor-pointer ${
-            filterDateMode === 'last_7_days'
-              ? 'bg-[#2C241E] text-white shadow-xs'
-              : 'border border-[#E8E0D5] bg-white text-[#6B5744] hover:bg-[#FAF8F5]'
-          }`}
-        >
-          <span>Last 7 Days ({last7DaysOrders.length})</span>
-        </button>
-
-        {/* Custom Date Picker */}
+      {/* ─── Top Summary Strip (3 Clean Cards — Card 1 is the Primary Daily Dispatch Action) ─── */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
+        {/* Card 1: Actionable Ready-to-Ship Queue */}
         <div
-          className={`inline-flex items-center gap-1.5 border rounded-full px-2.5 py-0.5 text-xs transition-all ${
-            filterDateMode === 'custom'
-              ? 'bg-[#7B5B3A]/10 border-[#7B5B3A] text-[#7B5B3A] font-bold shadow-xs'
-              : 'bg-white border-[#E8E0D5] text-[#7A6F66]'
+          className={`rounded-xl p-4 border transition-all flex items-center justify-between gap-3 ${
+            readyToShipOrders.length > 0
+              ? 'bg-white border-emerald-200/90 shadow-[0_2px_10px_rgba(6,95,70,0.06)]'
+              : 'bg-white border-[#E8E0D5] shadow-[0_1px_2px_rgba(0,0,0,0.02)]'
           }`}
         >
-          <span className="text-[11px] font-semibold whitespace-nowrap">Pick Date:</span>
-          <input
-            type="date"
-            value={customFilterDate}
-            onChange={(e) => {
-              setCustomFilterDate(e.target.value);
-              if (e.target.value) {
-                setFilterDateMode('custom');
-              } else {
-                setFilterDateMode('all');
-              }
+          <button
+            type="button"
+            onClick={() => {
+              setFilterStatus('ready_to_ship');
+              setFilterDateMode('all');
             }}
-            className="text-xs bg-transparent text-[#2C241E] font-medium outline-none cursor-pointer"
-          />
-          {filterDateMode === 'custom' && customFilterDate && (
-            <button
-              type="button"
-              onClick={() => {
-                setCustomFilterDate('');
-                setFilterDateMode('all');
-              }}
-              className="text-xs text-[#999] hover:text-[#2C241E] px-1 font-bold cursor-pointer"
-              title="Clear custom date"
+            className="text-left cursor-pointer group min-w-0"
+          >
+            <div className="flex items-center gap-1.5">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  readyToShipOrders.length > 0 ? 'bg-emerald-600' : 'bg-[#D1C7BC]'
+                }`}
+              />
+              <span className="text-[11px] text-[#7A6F66] uppercase tracking-[0.06em] font-semibold group-hover:text-[#2C241E] transition-colors">
+                Ready to Ship
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span
+                className={`text-2xl font-bold leading-none ${
+                  readyToShipOrders.length > 0 ? 'text-[#065F46]' : 'text-[#2C241E]'
+                }`}
+              >
+                {readyToShipOrders.length}
+              </span>
+              <span className="text-[11px] text-[#7A6F66] truncate">
+                {readyToShipOrders.length === 0
+                  ? 'All caught up ✓'
+                  : readyCarryoverOrders.length > 0
+                  ? `${readyCarryoverOrders.length} after-6 PM carryover · ${readyTodayOrders.length} today`
+                  : 'Unshipped paid orders'}
+              </span>
+            </div>
+          </button>
+
+          {readyToShipOrders.length > 0 && (
+            <a
+              href={`/admin/orders/label/bulk?ids=${readyToShipOrders.map((o) => o.id).join(',')}`}
+              target="_blank"
+              rel="noreferrer"
+              className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2C241E] hover:bg-[#43362A] text-white text-xs font-semibold transition-all shadow-xs active:scale-95 whitespace-nowrap"
+              title="Print 4x6 thermal shipping labels for all unshipped confirmed orders (includes yesterday after-6 PM + today)"
             >
-              ✕
-            </button>
+              <span>🖨️</span>
+              <span>Print Labels ({readyToShipOrders.length})</span>
+            </a>
           )}
         </div>
+
+        {/* Card 2: Confirmed Paid Orders */}
+        <div className="bg-white border border-[#E8E0D5] rounded-xl p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)] flex flex-col justify-center">
+          <span className="text-[11px] text-[#7A6F66] uppercase tracking-[0.06em] font-semibold">
+            Confirmed Paid
+          </span>
+          <div className="flex items-baseline gap-2 mt-1">
+            <span className="text-2xl font-bold text-[#2C241E] leading-none">
+              {paidCount}
+            </span>
+            <span className="text-xs text-[#8C8177] font-medium">
+              of {orders.length} total orders
+            </span>
+          </div>
+        </div>
+
+        {/* Card 3: Online Revenue */}
+        <div className="bg-white border border-[#E8E0D5] rounded-xl p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)] flex flex-col justify-center">
+          <span className="text-[11px] text-[#7A6F66] uppercase tracking-[0.06em] font-semibold">
+            Online Revenue
+          </span>
+          <div className="flex items-baseline gap-2 mt-1">
+            <span className="text-2xl font-bold text-[#7B5B3A] leading-none">
+              {formatPrice(totalRevenue)}
+            </span>
+            <span className="text-[11px] text-[#8C8177]">Razorpay verified</span>
+          </div>
+        </div>
       </div>
 
-      {/* ─── Orders Content Area ─── */}
-      <div className="bg-white border border-[#E8E0D5] rounded-xl p-3 sm:p-5 mb-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+      {/* ─── Unified Orders Workspace Card (Clean 2-Bar Toolbar + Table) ─── */}
+      <div className="bg-white border border-[#E8E0D5] rounded-2xl mb-6 shadow-[0_1px_4px_rgba(44,36,30,0.04)] overflow-hidden">
+        {/* BAR 1: Minimal Underline Status Tabs */}
+        <div className="flex items-center gap-1 px-3 sm:px-4 pt-2 border-b border-[#EFEAE2] overflow-x-auto no-scrollbar">
+          {[
+            { id: 'ready_to_ship', label: 'Ready to Ship', count: readyToShipOrders.length, highlight: true },
+            { id: 'all', label: 'All', count: orders.length },
+            { id: 'confirmed', label: 'Confirmed', count: orders.filter((o) => o.order_status === 'confirmed').length },
+            { id: 'processing', label: 'Processing', count: orders.filter((o) => o.order_status === 'processing').length },
+            { id: 'shipped', label: 'Shipped', count: orders.filter((o) => o.order_status === 'shipped').length },
+            { id: 'delivered', label: 'Delivered', count: orders.filter((o) => o.order_status === 'delivered').length },
+            { id: 'placed', label: 'Unpaid / Placed', count: orders.filter((o) => o.order_status === 'placed').length },
+            { id: 'cancelled', label: 'Cancelled', count: orders.filter((o) => o.order_status === 'cancelled').length },
+          ]
+            .filter((tab) => tab.id === 'ready_to_ship' || tab.id === 'all' || tab.count > 0 || filterStatus === tab.id)
+            .map((tab) => {
+              const isActive = filterStatus === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setFilterStatus(tab.id);
+                    if (tab.id === 'ready_to_ship') {
+                      setFilterDateMode('all');
+                    }
+                  }}
+                  className={`relative px-3 py-2.5 text-xs whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1.5 border-b-2 -mb-[1px] ${
+                    isActive
+                      ? 'border-[#2C241E] text-[#2C241E] font-semibold'
+                      : 'border-transparent text-[#7A6F66] hover:text-[#2C241E] font-medium'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono leading-none ${
+                      tab.highlight && tab.count > 0
+                        ? isActive
+                          ? 'bg-[#065F46] text-white font-bold'
+                          : 'bg-emerald-50 text-[#065F46] font-bold border border-emerald-200'
+                        : isActive
+                        ? 'bg-[#2C241E] text-white font-semibold'
+                        : 'bg-[#F3EFE9] text-[#7A6F66]'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+        </div>
+
+        {/* BAR 2: Compact Single-Row Filter & Selection Toolbar */}
+        {(() => {
+          const readyInView = filteredOrders.filter(isReadyToShipOrder);
+          const confirmedInView = filteredOrders.filter(isConfirmedPaidOrder);
+          const hasActiveFilters =
+            filterCourier !== 'all' || filterDateMode !== 'all' || filterStatus !== 'all';
+
+          const selectTarget = readyInView.length > 0 ? readyInView : confirmedInView;
+          const selectLabel =
+            readyInView.length > 0
+              ? `Select Ready (${readyInView.length})`
+              : `Select Confirmed (${confirmedInView.length})`;
+          const allTargetSelected =
+            selectTarget.length > 0 &&
+            selectTarget.every((o) => selectedOrderIds.includes(o.id));
+
+          return (
+            <div className="px-3 sm:px-4 py-2.5 bg-[#FAF8F5]/75 border-b border-[#EFEAE2] flex items-center justify-between flex-wrap gap-2.5 text-xs">
+              {/* Left: Clean Compact Dropdown Filters */}
+              <div className="flex items-center gap-2 flex-wrap">
+                {/* Date Filter Select */}
+                <div className="inline-flex items-center bg-white border border-[#E2D8CC] rounded-lg px-2.5 py-1.5 text-xs text-[#2C241E] hover:border-[#C8B9A6] transition-colors">
+                  <span className="text-[#8C8177] mr-1.5 text-[11px]">📅</span>
+                  <select
+                    aria-label="Filter by date"
+                    value={filterDateMode}
+                    onChange={(e) => {
+                      const val = e.target.value as typeof filterDateMode;
+                      setFilterDateMode(val);
+                      if (val !== 'custom') setCustomFilterDate('');
+                    }}
+                    className="bg-transparent text-xs font-medium text-[#2C241E] outline-none cursor-pointer pr-1"
+                  >
+                    <option value="all">All Dates</option>
+                    <option value="cutoff_6pm">
+                      Since Yesterday 6 PM ({cutoff6pmOrders.length})
+                    </option>
+                    <option value="today">Today ({todayOrders.length})</option>
+                    <option value="yesterday">Yesterday ({yesterdayOrders.length})</option>
+                    <option value="last_7_days">Last 7 Days ({last7DaysOrders.length})</option>
+                    <option value="custom">Pick Specific Date…</option>
+                  </select>
+                </div>
+
+                {/* Inline Date Picker — revealed ONLY when Pick Specific Date is chosen */}
+                {filterDateMode === 'custom' && (
+                  <input
+                    type="date"
+                    aria-label="Select specific date"
+                    value={customFilterDate}
+                    onChange={(e) => setCustomFilterDate(e.target.value)}
+                    className="bg-white border border-[#7B5B3A] rounded-lg px-2.5 py-1 text-xs font-medium text-[#2C241E] outline-none cursor-pointer"
+                  />
+                )}
+
+                {/* Courier Filter Select */}
+                <div className="inline-flex items-center bg-white border border-[#E2D8CC] rounded-lg px-2.5 py-1.5 text-xs text-[#2C241E] hover:border-[#C8B9A6] transition-colors">
+                  <span className="text-[#8C8177] mr-1.5 text-[11px]">🚚</span>
+                  <select
+                    aria-label="Filter by courier"
+                    value={filterCourier}
+                    onChange={(e) => setFilterCourier(e.target.value)}
+                    className="bg-transparent text-xs font-medium text-[#2C241E] outline-none cursor-pointer pr-1"
+                  >
+                    <option value="all">All Couriers</option>
+                    <option value="india_post">India Post ({indiaPostCount})</option>
+                    <option value="speed_post">Speed Post ({speedPostCount})</option>
+                    <option value="dtdc">DTDC Express ({dtdcCount})</option>
+                  </select>
+                </div>
+
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilterStatus('all');
+                      setFilterCourier('all');
+                      setFilterDateMode('all');
+                      setCustomFilterDate('');
+                    }}
+                    className="text-[11px] font-medium text-[#7B5B3A] hover:text-[#2C241E] underline underline-offset-2 px-1 cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+
+              {/* Right: Minimal Selection & Optional Box Labels */}
+              <div className="flex items-center gap-2 flex-wrap">
+                {selectedOrderIds.length > 0 ? (
+                  <div className="inline-flex items-center gap-2 bg-[#2C241E]/5 border border-[#E2D8CC] rounded-lg px-2.5 py-1">
+                    <span className="text-xs font-semibold text-[#2C241E]">
+                      {selectedOrderIds.length} selected
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedOrderIds([])}
+                      className="text-[11px] font-medium text-[#7A6F66] hover:text-[#2C241E] underline cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                ) : (
+                  selectTarget.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetIds = selectTarget.map((o) => o.id);
+                        setSelectedOrderIds(allTargetSelected ? [] : targetIds);
+                        if (!allTargetSelected) {
+                          showToast(
+                            `✓ Selected ${targetIds.length} ${readyInView.length > 0 ? 'Ready to Ship' : 'Confirmed'} order(s)`,
+                            'success'
+                          );
+                        }
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg border border-[#E2D8CC] bg-white hover:bg-[#F5F0E8] text-[#2C241E] text-xs font-medium transition-colors cursor-pointer active:scale-95"
+                    >
+                      ☑️ {selectLabel}
+                    </button>
+                  )
+                )}
+
+                {readyToShipOrders.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrintingOrders(readyToShipOrders);
+                      showToast(
+                        `Loaded ${readyToShipOrders.length} Ready to Ship orders for Box Labels`,
+                        'success'
+                      );
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-[#E2D8CC] bg-white hover:bg-[#F5F0E8] text-[#5C4A3C] text-xs font-medium transition-colors cursor-pointer active:scale-95"
+                    title="Open Delivery Box Seals print modal (4x6 thermal or A4 4-per-sheet)"
+                  >
+                    📦 Box Seals
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Table / Cards Content Body */}
+        <div className="p-3 sm:p-4">
         {loading ? (
           <div className="text-center py-12">
             <span className="w-6 h-6 border-2 border-[#E8E0D5] border-t-[#7B5B3A] rounded-full animate-spin inline-block" />
@@ -992,211 +1037,11 @@ export default function AdminOrdersPage() {
             <p className="text-xs mt-1">
               {filterStatus === 'ready_to_ship'
                 ? 'Every confirmed order (including after-6 PM orders) has already been marked as shipped.'
-                : 'When customers complete checkout via Razorpay or WhatsApp, their orders will show here.'}
+                : 'Try changing the date or courier filter above.'}
             </p>
           </div>
         ) : (
           <>
-            {/* ─── QUICK BULK SELECTION & DAILY DISPATCH BAR (Mobile + Desktop) ─── */}
-            {(() => {
-              const confirmedInFilter = filteredOrders.filter(isConfirmedPaidOrder);
-              const allConfirmedSelected =
-                confirmedInFilter.length > 0 &&
-                confirmedInFilter.every((o) => selectedOrderIds.includes(o.id));
-
-              const allReadySelected =
-                readyToShipOrders.length > 0 &&
-                readyToShipOrders.every((o) => selectedOrderIds.includes(o.id));
-
-              const allTodayReadySelected =
-                readyTodayOrders.length > 0 &&
-                readyTodayOrders.every((o) => selectedOrderIds.includes(o.id));
-
-              return (
-                <div className="bg-[#FAF8F5] border border-[#E8E0D5] rounded-xl px-3.5 py-2.5 mb-3.5 space-y-2 text-xs">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-bold text-[#2C241E] text-xs flex items-center gap-1.5">
-                        <span>☑️ Quick Select:</span>
-                      </span>
-
-                      {/* #1 DAILY DISPATCH BUTTON: ALL READY TO SHIP (CATCHES AFTER-6 PM CARRYOVER + TODAY) */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const readyIds = readyToShipOrders.map((o) => o.id);
-                          if (allReadySelected) {
-                            setSelectedOrderIds((prev) => prev.filter((id) => !readyIds.includes(id)));
-                            showToast('Deselected Ready to Ship orders', 'success');
-                          } else {
-                            setSelectedOrderIds(readyIds);
-                            setFilterStatus('ready_to_ship');
-                            setFilterDateMode('all');
-                            showToast(
-                              readyCarryoverOrders.length > 0
-                                ? `📦 Selected ${readyIds.length} Ready to Ship orders (${readyCarryoverOrders.length} from before today + ${readyTodayOrders.length} from today)`
-                                : `📦 Selected ${readyIds.length} Ready to Ship orders`,
-                              'success'
-                            );
-                          }
-                        }}
-                        disabled={readyToShipOrders.length === 0}
-                        className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed ${
-                          allReadySelected
-                            ? 'bg-[#065F46] text-white shadow-xs ring-2 ring-[#065F46]/30'
-                            : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
-                        }`}
-                        title="Select ALL unshipped confirmed/paid orders — includes yesterday's after-6 PM orders + today's orders, skips already shipped & unpaid"
-                      >
-                        <span>📦 Ready to Ship</span>
-                        <span className="px-1.5 py-0.2 rounded-full text-[10.5px] font-mono font-black bg-white text-[#065F46]">
-                          {readyToShipOrders.length}
-                        </span>
-                      </button>
-
-                      {/* TODAY'S UNSHIPPED ONLY */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const todayReadyIds = readyTodayOrders.map((o) => o.id);
-                          if (allTodayReadySelected) {
-                            setSelectedOrderIds((prev) => prev.filter((id) => !todayReadyIds.includes(id)));
-                            showToast("Deselected Today's unshipped orders", 'success');
-                          } else {
-                            setSelectedOrderIds(todayReadyIds);
-                            if (filterDateMode !== 'today' && filterDateMode !== 'all') {
-                              setFilterDateMode('today');
-                            }
-                            showToast(
-                              `⚡ Selected ${todayReadyIds.length} unshipped confirmed orders from Today (${todayIST})`,
-                              'success'
-                            );
-                          }
-                        }}
-                        disabled={readyTodayOrders.length === 0}
-                        className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed ${
-                          allTodayReadySelected
-                            ? 'bg-[#047857] text-white shadow-xs'
-                            : 'bg-emerald-50 hover:bg-emerald-100 text-[#065F46] border border-emerald-300'
-                        }`}
-                        title="Select only Today's unshipped confirmed orders (excludes orders already shipped earlier today)"
-                      >
-                        <span>⚡ Today&apos;s Unshipped</span>
-                        <span
-                          className={`px-1.5 py-0.2 rounded-full text-[10.5px] font-mono font-black ${
-                            allTodayReadySelected
-                              ? 'bg-white text-[#065F46]'
-                              : 'bg-emerald-200 text-[#065F46]'
-                          }`}
-                        >
-                          {readyTodayOrders.length}
-                        </span>
-                      </button>
-
-                      {/* SELECT CONFIRMED IN CURRENT VIEW */}
-                      <button
-                        type="button"
-                        onClick={() => toggleSelectAll(filteredOrders, true)}
-                        className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 ${
-                          allConfirmedSelected
-                            ? 'bg-[#2E7D32] text-white shadow-xs'
-                            : 'bg-white hover:bg-[#E8F5E9] text-[#2E7D32] border border-[#C8E6C9]'
-                        }`}
-                        title="Select all confirmed/paid orders in current filter, skipping unpaid checkout attempts"
-                      >
-                        <span>✓ Confirmed In View</span>
-                        <span
-                          className={`px-1.5 py-0.2 rounded-full text-[10.5px] font-mono ${
-                            allConfirmedSelected
-                              ? 'bg-white text-[#2E7D32] font-black'
-                              : 'bg-[#E8F5E9] text-[#2E7D32]'
-                          }`}
-                        >
-                          {confirmedInFilter.length}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => toggleSelectAll(filteredOrders, false)}
-                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-gray-100 text-[#5C4A3C] border border-[#E8E0D5] font-semibold text-xs transition-colors cursor-pointer active:scale-95"
-                        title="Select all orders in current filter including unpaid"
-                      >
-                        All In View ({filteredOrders.length})
-                      </button>
-
-                      {selectedOrderIds.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setSelectedOrderIds([])}
-                          className="px-2.5 py-1.5 text-[#7A6F66] hover:text-[#2C241E] text-xs font-semibold transition-colors cursor-pointer"
-                        >
-                          Clear Selection
-                        </button>
-                      )}
-                    </div>
-
-                    {/* 1-CLICK DIRECT PRINT READY TO SHIP LABELS */}
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {readyToShipOrders.length > 0 && (
-                        <>
-                          <a
-                            href={`/admin/orders/label/bulk?ids=${readyToShipOrders.map((o) => o.id).join(',')}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="px-3 py-1.5 rounded-lg bg-[#C4161C] hover:bg-[#A31217] text-white font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 shadow-sm active:scale-95"
-                            title="1-click print India Post 4x6 barcode labels for ALL Ready to Ship orders (includes yesterday after-6 PM + today)"
-                          >
-                            <span>📮 Print Ready IP Labels</span>
-                            <span className="bg-white text-[#C4161C] px-1.5 py-0.2 rounded-full text-[10.5px] font-mono font-black">
-                              {readyToShipOrders.length}
-                            </span>
-                          </a>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPrintingOrders(readyToShipOrders);
-                              showToast(
-                                `🖨️ Loaded ${readyToShipOrders.length} Ready to Ship orders for printing`,
-                                'success'
-                              );
-                            }}
-                            className="px-3 py-1.5 rounded-lg bg-[#2C241E] hover:bg-[#43362A] text-white font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 shadow-sm active:scale-95"
-                            title="Open Box Label print preview directly for ALL Ready to Ship orders"
-                          >
-                            <span>🖨️ Print Ready Box Labels</span>
-                            <span className="bg-[#E5D2BA] text-[#2C241E] px-1.5 py-0.2 rounded-full text-[10.5px] font-mono font-black">
-                              {readyToShipOrders.length}
-                            </span>
-                          </button>
-                        </>
-                      )}
-
-                      {selectedOrderIds.length > 0 && (
-                        <div className="text-xs text-[#7B5B3A] font-bold">
-                          {selectedOrderIds.length} of {filteredOrders.length} selected
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Friendly Carryover Notice when previous-day (after-6 PM) orders are waiting */}
-                  {readyCarryoverOrders.length > 0 && (
-                    <div className="flex items-center justify-between gap-2 flex-wrap pt-1.5 border-t border-[#E8E0D5]/80 text-[11px] text-[#92400E] bg-amber-50/70 -mx-1 px-2.5 py-1.5 rounded-lg">
-                      <div className="flex items-center gap-1.5">
-                        <span>🔔</span>
-                        <span>
-                          <strong>{readyCarryoverOrders.length}</strong> unshipped confirmed{' '}
-                          {readyCarryoverOrders.length === 1 ? 'order' : 'orders'} carried over from before today (e.g. after 6 PM cutoff) +{' '}
-                          <strong>{readyTodayOrders.length}</strong> from today — all included in{' '}
-                          <strong>Ready to Ship ({readyToShipOrders.length})</strong> so nothing is missed.
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
 
             {/* ─── MOBILE VIEW: Touch-Friendly Responsive Card List (< md) ─── */}
             <div className="md:hidden space-y-3">
@@ -1782,6 +1627,7 @@ export default function AdminOrdersPage() {
             </div>
           </>
         )}
+        </div>
       </div>
 
       {/* ─── INSPECT ORDER MODAL (POPUP DIALOG) ─── */}

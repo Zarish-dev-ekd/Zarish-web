@@ -23,7 +23,7 @@ const FORMAT_STORAGE_KEY = 'zarish_shipping_label_format_v1';
 
 export const isConfirmedPaidOrder = (order: Order): boolean => {
   const isPaid = order.payment_status?.toLowerCase() === 'paid';
-  const isConfirmedStatus = ['confirmed', 'processing', 'shipped'].includes(
+  const isConfirmedStatus = ['confirmed', 'processing'].includes(
     order.order_status?.toLowerCase()
   );
   return (isPaid || isConfirmedStatus) && order.order_status?.toLowerCase() !== 'cancelled';
