@@ -675,52 +675,31 @@ function ShippingLabelThermalContent({
         </div>
       )}
 
-      {/* ── 1. HEADER: BRAND LOGO + COURIER + ORDER NUMBER ── */}
-      <div className="border-b-2 border-black pb-1.5 flex items-start justify-between">
-        <div className="flex flex-col">
-          {/* Zarish Logo */}
+      {/* ── 1. HEADER & FROM ADDRESS (EXACT ZARISH BRAND BLOCK + COURIER) ── */}
+      <div className="border-b-2 border-black pb-2 flex items-start justify-between gap-2">
+        <div className="text-black leading-[1.26]" style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/logo-zarish.png"
-            alt="ZARISH"
-            className="h-5.5 w-auto object-contain max-w-[100px] mb-0.5"
+            src="/logo-zarish-black.png"
+            alt="ZARISH BY NEHALA MUFEED"
+            className="h-[32px] w-auto object-contain block mb-1 ml-1"
           />
-          <span className="text-[7.5px] uppercase tracking-widest font-black text-gray-800">
-            BY NEHALA MUFEED
-          </span>
+          <div className="text-[10px] font-semibold text-black space-y-0">
+            <div>{senderInfo?.address || DEFAULT_SHIPPING_SENDER_INFO.address}</div>
+            <div>Customer Id - {senderInfo?.customerId || DEFAULT_SHIPPING_SENDER_INFO.customerId}</div>
+            <div>{senderInfo?.accountInfo || DEFAULT_SHIPPING_SENDER_INFO.accountInfo}</div>
+            <div>9562292945</div>
+          </div>
         </div>
 
-        <div className="text-right flex flex-col items-end">
+        <div className="text-right flex flex-col items-end shrink-0">
           <span className="inline-block px-2 py-0.5 rounded-xs bg-black text-white font-black text-[9px] uppercase tracking-wider">
             {courierTitle}
           </span>
-          <span className="text-[12px] font-mono font-black text-black tracking-tight mt-0.5">
+          <span className="text-[11.5px] font-mono font-black text-black tracking-tight mt-1">
             #{order.order_number}
           </span>
-          <span className="text-[8.5px] text-gray-600 font-mono">{orderDate}</span>
-        </div>
-      </div>
-
-      {/* ── 2. FROM (SENDER RETURN ADDRESS) ── */}
-      <div className="border-b border-black py-1.5 text-[9px] leading-snug">
-        <div className="flex items-center gap-1.5 mb-0.5">
-          <span className="font-black uppercase text-[7.5px] text-white bg-black px-1.5 py-0.2 rounded-xs tracking-wider">
-            FROM:
-          </span>
-          <strong className="text-[9.5px] font-black text-black tracking-tight">
-            ZARISH BY NEHALA MUFEED
-          </strong>
-        </div>
-        <div className="text-gray-900 font-medium leading-tight">
-          {senderInfo?.address || DEFAULT_SHIPPING_SENDER_INFO.address}
-        </div>
-        <div className="flex items-center gap-2 text-[8.5px] font-bold text-gray-800 mt-0.5">
-          <span>Customer Id - {senderInfo?.customerId || DEFAULT_SHIPPING_SENDER_INFO.customerId}</span>
-          <span>&bull;</span>
-          <span>{senderInfo?.accountInfo || DEFAULT_SHIPPING_SENDER_INFO.accountInfo}</span>
-        </div>
-        <div className="text-[8.5px] font-black text-black mt-0.5 font-mono">
-          9562292945
+          <span className="text-[8.5px] text-gray-700 font-mono">{orderDate}</span>
         </div>
       </div>
 
@@ -941,39 +920,23 @@ function ShippingLabelRowContent({
       </div>
 
       {/* 2. FROM SENDER ADDRESS & LOGO (Middle-Left Column ~27%) */}
-      <div className="w-[27%] border-r border-gray-300 px-3.5 flex flex-col justify-start text-[10px] shrink-0 box-border">
-        <div>
-          {/* FROM Header Tag */}
-          <div className="pb-1 border-b border-gray-200">
-            <span className="font-black uppercase text-[9px] text-white bg-black px-2 py-0.5 rounded tracking-wide inline-block">
-              FROM:
-            </span>
-          </div>
-
-          <div className="mt-1.5">
-            {/* Zarish Logo */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/logo-zarish.png"
-              alt="ZARISH"
-              className="h-5.5 w-auto object-contain max-w-[100px] mb-1.5"
-            />
-            <div className="text-gray-900 leading-snug text-[9.5px] line-clamp-3 font-medium">
-              {senderInfo?.address || DEFAULT_SHIPPING_SENDER_INFO.address}
-            </div>
+      <div className="w-[27%] border-r border-gray-300 px-3.5 flex flex-col justify-start shrink-0 box-border" style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}>
+        <div className="text-black leading-[1.28]">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/logo-zarish-black.png"
+            alt="ZARISH BY NEHALA MUFEED"
+            className="h-[30px] w-auto object-contain block mb-1 ml-1"
+          />
+          <div className="text-[9.5px] font-semibold text-black space-y-0">
+            <div>{senderInfo?.address || DEFAULT_SHIPPING_SENDER_INFO.address}</div>
             {senderInfo?.customerId && (
-              <div className="font-bold text-gray-800 mt-1 text-[9px] truncate">
-                Customer Id - {senderInfo.customerId}
-              </div>
+              <div>Customer Id - {senderInfo.customerId}</div>
             )}
             {senderInfo?.accountInfo && (
-              <div className="font-bold text-gray-800 text-[9px] truncate">
-                {senderInfo.accountInfo}
-              </div>
+              <div>{senderInfo.accountInfo}</div>
             )}
-            <div className="font-black text-black text-[9.5px] mt-1.5 font-mono">
-              9562292945
-            </div>
+            <div>9562292945</div>
           </div>
         </div>
       </div>

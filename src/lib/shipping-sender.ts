@@ -14,7 +14,7 @@ export const DEFAULT_SHIPPING_SENDER_INFO: ShippingSenderInfo = {
   phone: '9562292945',
 };
 
-const LOCAL_STORAGE_KEY = 'zarish_shipping_sender_info_v1';
+const LOCAL_STORAGE_KEY = 'zarish_shipping_sender_info_v2';
 
 export function saveShippingSenderLocally(info: ShippingSenderInfo): void {
   if (typeof window === 'undefined') return;

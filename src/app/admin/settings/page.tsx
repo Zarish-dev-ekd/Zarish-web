@@ -1494,21 +1494,25 @@ function SettingsContent() {
                 <span className="text-[11px] font-bold text-[#7A6F66] uppercase tracking-wider block mb-2">
                   Live Preview on Printed Shipping Slip:
                 </span>
-                <div className="border border-dashed border-gray-400 p-3 bg-white rounded-lg max-w-sm text-[10px] leading-tight text-gray-800 font-sans shadow-xs">
-                  <span className="font-extrabold uppercase text-[10px] text-black block mb-0.5">
-                    FROM:
-                  </span>
-                  <div className="font-bold text-[11px] text-black">{senderInfo.storeName || 'ZARISH BY NEHALA MUFEED'}</div>
-                  <div>{senderInfo.address || 'Convent junction, Ekm, 682011'}</div>
-                  {senderInfo.customerId && (
-                    <div className="font-medium text-gray-900">Customer Id - {senderInfo.customerId}</div>
-                  )}
-                  {senderInfo.accountInfo && (
-                    <div className="font-medium text-gray-900">{senderInfo.accountInfo}</div>
-                  )}
-                  {senderInfo.phone && (
-                    <div className="font-bold text-black mt-0.5 font-mono">{senderInfo.phone}</div>
-                  )}
+                <div className="border border-dashed border-gray-400 p-3.5 bg-white rounded-lg max-w-sm text-black leading-[1.28] shadow-xs" style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/logo-zarish-black.png"
+                    alt="ZARISH BY NEHALA MUFEED"
+                    className="h-[34px] w-auto object-contain block mb-1 ml-1.5"
+                  />
+                  <div className="text-[11px] font-semibold text-black space-y-0">
+                    <div>{senderInfo.address || 'Convent junction, Ekm, 682011'}</div>
+                    {senderInfo.customerId && (
+                      <div>Customer Id - {senderInfo.customerId}</div>
+                    )}
+                    {senderInfo.accountInfo && (
+                      <div>{senderInfo.accountInfo}</div>
+                    )}
+                    {senderInfo.phone && (
+                      <div>{senderInfo.phone}</div>
+                    )}
+                  </div>
                 </div>
               </div>
 

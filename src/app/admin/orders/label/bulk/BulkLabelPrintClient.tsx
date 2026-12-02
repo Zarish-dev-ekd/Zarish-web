@@ -159,7 +159,7 @@ export default function BulkLabelPrintClient({
                 style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
               >
                 {/* Header: Official Emblem + Service Badge */}
-                <div className="border-b-2 border-black pb-2 mb-2">
+                <div className="border-b-2 border-black pb-1.5 mb-1.5">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -206,7 +206,7 @@ export default function BulkLabelPrintClient({
                 </div>
 
                 {/* Barcode Section */}
-                <div className="border-b-2 border-black pb-2 mb-2 text-center">
+                <div className="border-b-2 border-black pb-1.5 mb-1.5 text-center">
                   <div className="flex justify-center items-center py-1">
                     <BarcodeSvg
                       value={trackingBarcode}
@@ -224,7 +224,7 @@ export default function BulkLabelPrintClient({
                 </div>
 
                 {/* Delivery / To Section */}
-                <div className="border-b-2 border-black pb-3 mb-2">
+                <div className="border-b-2 border-black pb-2 mb-1.5">
                   <span className="text-[10px] font-black uppercase text-gray-700 tracking-wider block mb-1">
                     DELIVER TO (RECIPIENT):
                   </span>
@@ -253,7 +253,7 @@ export default function BulkLabelPrintClient({
 
                 {/* Packed Item Details: Clean Text + Size + Color + Search Code (SKU) + Qty (No photo to prevent dark thermal printer blob) */}
                 {order.items && order.items.length > 0 && (
-                  <div className="border-b-2 border-black pb-1.5 mb-2 bg-gray-50 p-2 rounded-xs">
+                  <div className="border-b-2 border-black pb-1.5 mb-1.5 bg-gray-50 p-1.5 rounded-xs">
                     <span className="text-[9px] font-black uppercase text-gray-700 tracking-wider block mb-1">
                       PACKED ITEM / CONTENTS:
                     </span>
@@ -295,16 +295,20 @@ export default function BulkLabelPrintClient({
                   </div>
                 )}
 
-                {/* Return Address Section */}
-                <div className="text-[9.5px] text-gray-800 leading-snug pt-0.5">
-                  <span className="font-black text-black uppercase tracking-wider block mb-0.5 text-[9px]">
-                    IF UNDELIVERED, RETURN TO:
-                  </span>
-                  <p className="font-black text-black">ZARISH BY NEHALA MUFEED</p>
-                  <p>Convent junction, Ekm, 682011</p>
-                  <p className="font-bold text-black mt-0.5">Customer Id - 1511058312</p>
-                  <p className="font-bold text-black">NHS KOCHI - BNPL A/c 158</p>
-                  <p className="font-black text-black font-mono">9562292945</p>
+                {/* Return / From Address Section — Exact match to Zarish brand slip */}
+                <div className="pt-1 text-black leading-[1.28]" style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/logo-zarish-black.png"
+                    alt="ZARISH BY NEHALA MUFEED"
+                    className="h-[34px] w-auto object-contain block mb-1 ml-1.5"
+                  />
+                  <div className="text-[11px] font-semibold text-black space-y-0">
+                    <p>Convent junction, Ekm, 682011</p>
+                    <p>Customer Id - 1511058312</p>
+                    <p>NHS KOCHI - BNPL A/c 158</p>
+                    <p>9562292945</p>
+                  </div>
                 </div>
               </div>
             );
@@ -433,16 +437,20 @@ export default function BulkLabelPrintClient({
                     )}
                   </div>
 
-                  {/* Return Address */}
-                  <div className="border-t sm:border-t-0 sm:border-l sm:pl-6 border-gray-300 text-[11px] text-gray-700">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
-                      IF UNDELIVERED, RETURN TO:
-                    </span>
-                    <strong className="text-[13px] text-black block">ZARISH BY NEHALA MUFEED</strong>
-                    <p className="text-gray-800">Convent junction, Ekm, 682011</p>
-                    <p className="text-gray-900 font-bold mt-1">Customer Id - 1511058312</p>
-                    <p className="text-gray-900 font-bold">NHS KOCHI - BNPL A/c 158</p>
-                    <p className="text-gray-900 font-black font-mono">9562292945</p>
+                  {/* Return / From Address */}
+                  <div className="border-t sm:border-t-0 sm:border-l sm:pl-6 border-gray-300 text-black" style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/logo-zarish-black.png"
+                      alt="ZARISH BY NEHALA MUFEED"
+                      className="h-[36px] w-auto object-contain block mb-1 ml-1.5"
+                    />
+                    <div className="text-[11.5px] font-semibold text-black leading-[1.3] space-y-0">
+                      <p>Convent junction, Ekm, 682011</p>
+                      <p>Customer Id - 1511058312</p>
+                      <p>NHS KOCHI - BNPL A/c 158</p>
+                      <p>9562292945</p>
+                    </div>
                     <div className="mt-2 pt-2 border-t border-gray-200 text-[10px] text-gray-500">
                       <span>Booking Office: <strong>{sender.bookingOfficeName} ({sender.bookingOfficePin})</strong></span>
                     </div>
