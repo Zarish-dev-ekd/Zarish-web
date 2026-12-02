@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import type { Order, ShippingAddress } from '@/lib/types';
 import type { STORE_SENDER_CONFIG } from '@/lib/indiapost';
 import BarcodeSvg from '@/components/admin/BarcodeSvg';
+import { createClient } from '@/utils/supabase/client';
 
 export interface BulkLabelItem {
   order: Order;
@@ -26,6 +27,55 @@ export default function BulkLabelPrintClient({
   sender,
 }: BulkLabelPrintClientProps) {
   const [paperFormat, setPaperFormat] = useState<'a6' | 'a4'>('a6');
+  const [hasPrinted, setHasPrinted] = useState(false);
+  const [markingShipped, setMarkingShipped] = useState(false);
+  const [markedShippedDone, setMarkedShippedDone] = useState(false);
+  const [shipError, setShipError] = useState<string | null>(null);
+
+  const unshippedItems = items.filter(
+    (it) => !['shipped', 'delivered', 'cancelled'].includes((it.order.order_status || '').toLowerCase())
+  );
+
+  const handleMarkBatchShipped = async () => {
+    if (unshippedItems.length === 0 || markedShippedDone) return;
+    try {
+      setMarkingShipped(true);
+      setShipError(null);
+      const supabase = createClient();
+      const ids = unshippedItems.map((it) => it.order.id);
+
+      const { error: updateErr } = await supabase
+        .from('orders')
+        .update({
+          order_status: 'shipped',
+          updated_at: new Date().toISOString(),
+        })
+        .in('id', ids);
+
+      if (updateErr) throw updateErr;
+
+      // Trigger customer dispatch notification emails in background
+      unshippedItems.forEach((it) => {
+        fetch('/api/admin/orders/notify-shipped', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orderId: it.order.id,
+            trackingNumber: it.order.tracking_number || it.trackingBarcode,
+            trackingUrl:
+              (it.addr as any)?.tracking_url ||
+              'https://www.indiapost.gov.in/_layouts/15/dop.portal.tracking/trackconsignment.aspx',
+          }),
+        }).catch(() => {});
+      });
+
+      setMarkedShippedDone(true);
+    } catch (err: any) {
+      setShipError(err?.message || 'Could not mark orders as shipped');
+    } finally {
+      setMarkingShipped(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#F4EFEA] p-4 sm:p-8 flex flex-col items-center justify-start print:p-0 print:m-0 print:bg-white print:min-h-0 print:block">
@@ -135,16 +185,62 @@ export default function BulkLabelPrintClient({
           </button>
         </div>
 
-        {/* Direct Print Button */}
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className="px-5 py-2 rounded-lg bg-[#C4161C] hover:bg-[#A31217] text-white text-xs font-black uppercase tracking-wider transition-all shadow-md active:scale-98 cursor-pointer flex items-center gap-2"
-        >
-          <span>🖨️</span>
-          <span>Print All ({items.length}) Labels</span>
-        </button>
+        {/* Action Buttons */}
+        <div className="flex items-center gap-2 flex-wrap">
+          {unshippedItems.length > 0 && (
+            <button
+              type="button"
+              disabled={markingShipped || markedShippedDone}
+              onClick={handleMarkBatchShipped}
+              className={`px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all shadow-md cursor-pointer flex items-center gap-1.5 disabled:cursor-default ${
+                markedShippedDone
+                  ? 'bg-emerald-100 text-emerald-900 border border-emerald-400'
+                  : hasPrinted
+                  ? 'bg-[#065F46] hover:bg-[#047857] text-white ring-2 ring-emerald-400/60'
+                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+              }`}
+              title="Mark these printed orders as Shipped so they clear out of Ready to Ship and won't be printed again"
+            >
+              <span>{markedShippedDone ? '✅' : '🚀'}</span>
+              <span>
+                {markedShippedDone
+                  ? `Marked ${unshippedItems.length} Shipped`
+                  : markingShipped
+                  ? 'Updating...'
+                  : `Mark ${unshippedItems.length} Shipped`}
+              </span>
+            </button>
+          )}
+
+          {/* Direct Print Button */}
+          <button
+            type="button"
+            onClick={() => {
+              setHasPrinted(true);
+              window.print();
+            }}
+            className="px-5 py-2 rounded-lg bg-[#C4161C] hover:bg-[#A31217] text-white text-xs font-black uppercase tracking-wider transition-all shadow-md active:scale-98 cursor-pointer flex items-center gap-2"
+          >
+            <span>🖨️</span>
+            <span>Print All ({items.length}) Labels</span>
+          </button>
+        </div>
       </div>
+
+      {/* Post-print helper banner so team remembers to clear Ready to Ship queue */}
+      {hasPrinted && unshippedItems.length > 0 && !markedShippedDone && (
+        <div className="no-print mb-5 max-w-4xl w-full bg-emerald-50 border border-emerald-300 text-emerald-950 rounded-xl px-4 py-2.5 text-xs flex items-center justify-between gap-3 flex-wrap shadow-xs">
+          <span>
+            ✅ <strong>Done printing?</strong> Click <strong>&ldquo;Mark {unshippedItems.length} Shipped&rdquo;</strong> above so these orders clear from your <strong>Ready to Ship</strong> queue and won&apos;t be double-printed tomorrow.
+          </span>
+        </div>
+      )}
+
+      {shipError && (
+        <div className="no-print mb-5 max-w-4xl w-full bg-red-50 border border-red-300 text-red-900 rounded-xl px-4 py-2.5 text-xs font-semibold">
+          ⚠️ {shipError}
+        </div>
+      )}
 
       {/* ─── BULK LABELS CONTAINER ─── */}
       <div className="w-full flex flex-col items-center gap-8 print:gap-0 print:block">

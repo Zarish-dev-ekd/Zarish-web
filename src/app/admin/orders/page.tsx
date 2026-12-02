@@ -110,7 +110,7 @@ export default function AdminOrdersPage() {
   const [error, setError] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [filterCourier, setFilterCourier] = useState<string>('all');
-  const [filterDateMode, setFilterDateMode] = useState<'all' | 'today' | 'yesterday' | 'last_7_days' | 'custom'>('all');
+  const [filterDateMode, setFilterDateMode] = useState<'all' | 'cutoff_6pm' | 'today' | 'yesterday' | 'last_7_days' | 'custom'>('all');
   const [customFilterDate, setCustomFilterDate] = useState<string>('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
@@ -279,6 +279,15 @@ export default function AdminOrdersPage() {
     return (isPaid || isConfirmedStatus) && order.order_status?.toLowerCase() !== 'cancelled';
   };
 
+  // Unshipped confirmed/paid orders waiting for packing & dispatch (catches after-6 PM carryover + today's orders, excludes already shipped/delivered)
+  const isReadyToShipOrder = (order: Order) => {
+    const status = order.order_status?.toLowerCase() || '';
+    if (['shipped', 'delivered', 'cancelled'].includes(status)) return false;
+    const isPaid = order.payment_status?.toLowerCase() === 'paid';
+    const isConfirmedOrProcessing = ['confirmed', 'processing'].includes(status);
+    return isPaid || isConfirmedOrProcessing;
+  };
+
   const toggleSelectOrder = (orderId: string) => {
     setSelectedOrderIds((prev) =>
       prev.includes(orderId) ? prev.filter((id) => id !== orderId) : [...prev, orderId]
@@ -309,9 +318,10 @@ export default function AdminOrdersPage() {
     }
   };
 
-  const handleBulkUpdateStatus = async (statusOverride?: string) => {
+  const handleBulkUpdateStatus = async (statusOverride?: string, orderIdsOverride?: string[]) => {
     const targetStatus = statusOverride || bulkTargetStatus;
-    if (selectedOrderIds.length === 0) {
+    const targetIds = orderIdsOverride && orderIdsOverride.length > 0 ? orderIdsOverride : selectedOrderIds;
+    if (targetIds.length === 0) {
       showToast('Please select at least one order to update', 'error');
       return;
     }
@@ -324,13 +334,13 @@ export default function AdminOrdersPage() {
           order_status: targetStatus,
           updated_at: new Date().toISOString(),
         })
-        .in('id', selectedOrderIds);
+        .in('id', targetIds);
 
       if (updateErr) throw updateErr;
 
       // If updating to shipped, trigger shipping email dispatch for each selected order
       if (targetStatus === 'shipped') {
-        const ordersToNotify = orders.filter((o) => selectedOrderIds.includes(o.id));
+        const ordersToNotify = orders.filter((o) => targetIds.includes(o.id));
         ordersToNotify.forEach((ord) => {
           fetch('/api/admin/orders/notify-shipped', {
             method: 'POST',
@@ -346,18 +356,22 @@ export default function AdminOrdersPage() {
 
       setOrders((prev) =>
         prev.map((o) =>
-          selectedOrderIds.includes(o.id)
+          targetIds.includes(o.id)
             ? { ...o, order_status: targetStatus as any }
             : o
         )
       );
 
-      if (inspectedOrder && selectedOrderIds.includes(inspectedOrder.id)) {
+      if (inspectedOrder && targetIds.includes(inspectedOrder.id)) {
         setInspectedOrder((prev) => (prev ? { ...prev, order_status: targetStatus as any } : null));
       }
 
-      showToast(`✓ Updated ${selectedOrderIds.length} orders to ${targetStatus}!`);
-      setSelectedOrderIds([]);
+      showToast(
+        targetStatus === 'shipped'
+          ? `🚀 Marked ${targetIds.length} order(s) as Shipped! Ready to Ship queue updated.`
+          : `✓ Updated ${targetIds.length} orders to ${targetStatus}!`
+      );
+      setSelectedOrderIds((prev) => prev.filter((id) => !targetIds.includes(id)));
     } catch (err: any) {
       showToast('Bulk update failed: ' + err.message, 'error');
     } finally {
@@ -625,12 +639,24 @@ export default function AdminOrdersPage() {
   const todayIST = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   const yesterdayIST = new Date(Date.now() - 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   const sevenDaysAgoDate = new Date(Date.now() - 7 * 86400000);
+  const yesterday6PMDate = new Date(`${yesterdayIST}T18:00:00+05:30`);
+
+  // Ready-to-Ship Queue: ALL paid/confirmed unshipped orders (automatically includes after-6 PM carryover + today's orders)
+  const readyToShipOrders = orders.filter(isReadyToShipOrder);
+  const readyCarryoverOrders = readyToShipOrders.filter((o) => toISTDateString(o.created_at) !== todayIST);
+  const readyTodayOrders = readyToShipOrders.filter((o) => toISTDateString(o.created_at) === todayIST);
+
+  // 6 PM Cutoff Cycle (Yesterday 6:00 PM IST → Now)
+  const cutoff6pmOrders = orders.filter((o) => {
+    const d = new Date(o.created_at);
+    return !isNaN(d.getTime()) && d >= yesterday6PMDate;
+  });
+  const cutoff6pmReadyOrders = cutoff6pmOrders.filter(isReadyToShipOrder);
 
   const todayOrders = orders.filter((o) => toISTDateString(o.created_at) === todayIST);
   const todayConfirmedOrders = todayOrders.filter(isConfirmedPaidOrder);
 
   const yesterdayOrders = orders.filter((o) => toISTDateString(o.created_at) === yesterdayIST);
-  const yesterdayConfirmedOrders = yesterdayOrders.filter(isConfirmedPaidOrder);
 
   const last7DaysOrders = orders.filter((o) => {
     const d = new Date(o.created_at);
@@ -639,7 +665,9 @@ export default function AdminOrdersPage() {
 
   const filteredOrders = orders.filter((o) => {
     // 1. Status filter
-    if (filterStatus !== 'all' && o.order_status.toLowerCase() !== filterStatus.toLowerCase()) {
+    if (filterStatus === 'ready_to_ship') {
+      if (!isReadyToShipOrder(o)) return false;
+    } else if (filterStatus !== 'all' && o.order_status.toLowerCase() !== filterStatus.toLowerCase()) {
       return false;
     }
 
@@ -660,7 +688,10 @@ export default function AdminOrdersPage() {
     }
 
     // 3. Date filter
-    if (filterDateMode === 'today') {
+    if (filterDateMode === 'cutoff_6pm') {
+      const d = new Date(o.created_at);
+      if (isNaN(d.getTime()) || d < yesterday6PMDate) return false;
+    } else if (filterDateMode === 'today') {
       if (toISTDateString(o.created_at) !== todayIST) return false;
     } else if (filterDateMode === 'yesterday') {
       if (toISTDateString(o.created_at) !== yesterdayIST) return false;
@@ -738,6 +769,35 @@ export default function AdminOrdersPage() {
 
       {/* ─── Status Filter Tabs ─── */}
       <div className="flex gap-1.5 sm:gap-2 mb-2.5 overflow-x-auto pb-1 sm:flex-wrap no-scrollbar">
+        <button
+          type="button"
+          onClick={() => {
+            setFilterStatus('ready_to_ship');
+            setFilterDateMode('all');
+          }}
+          className={`px-3 py-1.5 text-xs font-bold rounded-lg whitespace-nowrap transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+            filterStatus === 'ready_to_ship'
+              ? 'bg-[#065F46] text-white shadow-sm ring-2 ring-[#065F46]/25'
+              : readyToShipOrders.length > 0
+              ? 'border border-emerald-400 bg-emerald-50 text-[#065F46] hover:bg-emerald-100'
+              : 'border border-[#E8E0D5] bg-white text-[#2C241E] hover:bg-[#F8F5F0]'
+          }`}
+          title="All confirmed/paid orders not yet shipped — includes yesterday's after-6 PM orders + today's orders"
+        >
+          <span>📦 Ready to Ship</span>
+          <span
+            className={`px-1.5 py-0.2 rounded-full text-[10.5px] font-mono font-black ${
+              filterStatus === 'ready_to_ship'
+                ? 'bg-white text-[#065F46]'
+                : readyToShipOrders.length > 0
+                ? 'bg-[#065F46] text-white'
+                : 'bg-gray-100 text-gray-600'
+            }`}
+          >
+            {readyToShipOrders.length}
+          </span>
+        </button>
+
         {['all', 'placed', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled'].map((st) => (
           <button
             key={st}
@@ -826,6 +886,21 @@ export default function AdminOrdersPage() {
         </button>
         <button
           type="button"
+          onClick={() => setFilterDateMode('cutoff_6pm')}
+          className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-all inline-flex items-center gap-1.5 cursor-pointer ${
+            filterDateMode === 'cutoff_6pm'
+              ? 'bg-[#B45309] text-white shadow-xs'
+              : 'border border-amber-300 bg-amber-50 text-[#92400E] hover:bg-amber-100'
+          }`}
+          title="All orders placed since Yesterday 6:00 PM IST (matches your daily 6 PM shipping cutoff)"
+        >
+          <span>🕕 Since Yesterday 6 PM</span>
+          <span className="text-[11px] opacity-90 font-mono">
+            ({cutoff6pmOrders.length}{cutoff6pmReadyOrders.length > 0 ? ` • ${cutoff6pmReadyOrders.length} Ready` : ''})
+          </span>
+        </button>
+        <button
+          type="button"
           onClick={() => setFilterDateMode('today')}
           className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-all inline-flex items-center gap-1.5 cursor-pointer ${
             filterDateMode === 'today'
@@ -908,141 +983,217 @@ export default function AdminOrdersPage() {
           </div>
         ) : filteredOrders.length === 0 ? (
           <div className="text-center py-12 text-[#7A6F66]">
-            <div className="text-3xl mb-2">📦</div>
+            <div className="text-3xl mb-2">{filterStatus === 'ready_to_ship' ? '🎉' : '📦'}</div>
             <p className="text-[15px] font-semibold text-[#2C241E]">
-              No orders found matching this filter.
+              {filterStatus === 'ready_to_ship'
+                ? 'All caught up! Zero pending orders ready to ship.'
+                : 'No orders found matching this filter.'}
             </p>
             <p className="text-xs mt-1">
-              When customers complete checkout via Razorpay or WhatsApp, their orders will show here.
+              {filterStatus === 'ready_to_ship'
+                ? 'Every confirmed order (including after-6 PM orders) has already been marked as shipped.'
+                : 'When customers complete checkout via Razorpay or WhatsApp, their orders will show here.'}
             </p>
           </div>
         ) : (
           <>
-            {/* ─── QUICK BULK SELECTION CONTROLS (Mobile + Desktop) ─── */}
+            {/* ─── QUICK BULK SELECTION & DAILY DISPATCH BAR (Mobile + Desktop) ─── */}
             {(() => {
               const confirmedInFilter = filteredOrders.filter(isConfirmedPaidOrder);
               const allConfirmedSelected =
                 confirmedInFilter.length > 0 &&
                 confirmedInFilter.every((o) => selectedOrderIds.includes(o.id));
 
-              const allTodayConfirmedSelected =
-                todayConfirmedOrders.length > 0 &&
-                todayConfirmedOrders.every((o) => selectedOrderIds.includes(o.id));
+              const allReadySelected =
+                readyToShipOrders.length > 0 &&
+                readyToShipOrders.every((o) => selectedOrderIds.includes(o.id));
+
+              const allTodayReadySelected =
+                readyTodayOrders.length > 0 &&
+                readyTodayOrders.every((o) => selectedOrderIds.includes(o.id));
 
               return (
-                <div className="flex items-center justify-between bg-[#FAF8F5] border border-[#E8E0D5] rounded-xl px-3.5 py-2.5 mb-3.5 flex-wrap gap-2 text-xs">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-bold text-[#2C241E] text-xs flex items-center gap-1.5">
-                      <span>☑️ Quick Select:</span>
-                    </span>
-
-                    {/* 1-CLICK SELECT TODAY'S CONFIRMED ORDERS */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const todayConfirmedIds = todayConfirmedOrders.map((o) => o.id);
-                        if (allTodayConfirmedSelected) {
-                          setSelectedOrderIds((prev) => prev.filter((id) => !todayConfirmedIds.includes(id)));
-                          showToast("Deselected Today's orders", 'success');
-                        } else {
-                          setSelectedOrderIds(todayConfirmedIds);
-                          if (filterDateMode !== 'today' && filterDateMode !== 'all') {
-                            setFilterDateMode('today');
-                          }
-                          showToast(
-                            `✓ Selected ${todayConfirmedIds.length} Confirmed orders from Today (${todayIST}) ready for printing`,
-                            'success'
-                          );
-                        }
-                      }}
-                      disabled={todayConfirmedOrders.length === 0}
-                      className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed ${
-                        allTodayConfirmedSelected
-                          ? 'bg-[#065F46] text-white shadow-xs ring-2 ring-[#065F46]/30'
-                          : 'bg-emerald-50 hover:bg-emerald-100 text-[#065F46] border border-emerald-300'
-                      }`}
-                      title="Select only Today's confirmed and paid orders for instant shipping label printing"
-                    >
-                      <span>⚡ Today's Confirmed</span>
-                      <span
-                        className={`px-1.5 py-0.2 rounded-full text-[10.5px] font-mono font-black ${
-                          allTodayConfirmedSelected
-                            ? 'bg-white text-[#065F46]'
-                            : 'bg-emerald-200 text-[#065F46]'
-                        }`}
-                      >
-                        {todayConfirmedOrders.length}
+                <div className="bg-[#FAF8F5] border border-[#E8E0D5] rounded-xl px-3.5 py-2.5 mb-3.5 space-y-2 text-xs">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-bold text-[#2C241E] text-xs flex items-center gap-1.5">
+                        <span>☑️ Quick Select:</span>
                       </span>
-                    </button>
 
-                    {/* SELECT CONFIRMED IN CURRENT VIEW */}
-                    <button
-                      type="button"
-                      onClick={() => toggleSelectAll(filteredOrders, true)}
-                      className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 ${
-                        allConfirmedSelected
-                          ? 'bg-[#2E7D32] text-white shadow-xs'
-                          : 'bg-white hover:bg-[#E8F5E9] text-[#2E7D32] border border-[#C8E6C9]'
-                      }`}
-                      title="Select only confirmed and paid orders in current filter, skipping unpaid checkout attempts"
-                    >
-                      <span>✓ Confirmed In View</span>
-                      <span
-                        className={`px-1.5 py-0.2 rounded-full text-[10.5px] font-mono ${
-                          allConfirmedSelected
-                            ? 'bg-white text-[#2E7D32] font-black'
-                            : 'bg-[#E8F5E9] text-[#2E7D32]'
-                        }`}
-                      >
-                        {confirmedInFilter.length}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => toggleSelectAll(filteredOrders, false)}
-                      className="px-3 py-1.5 rounded-lg bg-white hover:bg-gray-100 text-[#5C4A3C] border border-[#E8E0D5] font-semibold text-xs transition-colors cursor-pointer active:scale-95"
-                      title="Select all orders in current filter including unpaid"
-                    >
-                      All In View ({filteredOrders.length})
-                    </button>
-
-                    {selectedOrderIds.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedOrderIds([])}
-                        className="px-2.5 py-1.5 text-[#7A6F66] hover:text-[#2C241E] text-xs font-semibold transition-colors cursor-pointer"
-                      >
-                        Clear Selection
-                      </button>
-                    )}
-                  </div>
-
-                  {/* 1-CLICK DIRECT PRINT TODAY'S LABELS BUTTON */}
-                  <div className="flex items-center gap-2">
-                    {todayConfirmedOrders.length > 0 && (
+                      {/* #1 DAILY DISPATCH BUTTON: ALL READY TO SHIP (CATCHES AFTER-6 PM CARRYOVER + TODAY) */}
                       <button
                         type="button"
                         onClick={() => {
-                          setPrintingOrders(todayConfirmedOrders);
-                          showToast(`🖨️ Loaded ${todayConfirmedOrders.length} of Today's confirmed orders for printing`, 'success');
+                          const readyIds = readyToShipOrders.map((o) => o.id);
+                          if (allReadySelected) {
+                            setSelectedOrderIds((prev) => prev.filter((id) => !readyIds.includes(id)));
+                            showToast('Deselected Ready to Ship orders', 'success');
+                          } else {
+                            setSelectedOrderIds(readyIds);
+                            setFilterStatus('ready_to_ship');
+                            setFilterDateMode('all');
+                            showToast(
+                              readyCarryoverOrders.length > 0
+                                ? `📦 Selected ${readyIds.length} Ready to Ship orders (${readyCarryoverOrders.length} from before today + ${readyTodayOrders.length} from today)`
+                                : `📦 Selected ${readyIds.length} Ready to Ship orders`,
+                              'success'
+                            );
+                          }
                         }}
-                        className="px-3.5 py-1.5 rounded-lg bg-[#2C241E] hover:bg-[#43362A] text-white font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 shadow-sm active:scale-95"
-                        title="Open Print Modal directly for Today's confirmed orders without manual selection"
+                        disabled={readyToShipOrders.length === 0}
+                        className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed ${
+                          allReadySelected
+                            ? 'bg-[#065F46] text-white shadow-xs ring-2 ring-[#065F46]/30'
+                            : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                        }`}
+                        title="Select ALL unshipped confirmed/paid orders — includes yesterday's after-6 PM orders + today's orders, skips already shipped & unpaid"
                       >
-                        <span>🖨️ Print Today's Labels</span>
-                        <span className="bg-[#E5D2BA] text-[#2C241E] px-1.5 py-0.2 rounded-full text-[10.5px] font-mono font-black">
-                          {todayConfirmedOrders.length}
+                        <span>📦 Ready to Ship</span>
+                        <span className="px-1.5 py-0.2 rounded-full text-[10.5px] font-mono font-black bg-white text-[#065F46]">
+                          {readyToShipOrders.length}
                         </span>
                       </button>
-                    )}
 
-                    {selectedOrderIds.length > 0 && (
-                      <div className="text-xs text-[#7B5B3A] font-bold">
-                        {selectedOrderIds.length} of {filteredOrders.length} selected
-                      </div>
-                    )}
+                      {/* TODAY'S UNSHIPPED ONLY */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const todayReadyIds = readyTodayOrders.map((o) => o.id);
+                          if (allTodayReadySelected) {
+                            setSelectedOrderIds((prev) => prev.filter((id) => !todayReadyIds.includes(id)));
+                            showToast("Deselected Today's unshipped orders", 'success');
+                          } else {
+                            setSelectedOrderIds(todayReadyIds);
+                            if (filterDateMode !== 'today' && filterDateMode !== 'all') {
+                              setFilterDateMode('today');
+                            }
+                            showToast(
+                              `⚡ Selected ${todayReadyIds.length} unshipped confirmed orders from Today (${todayIST})`,
+                              'success'
+                            );
+                          }
+                        }}
+                        disabled={readyTodayOrders.length === 0}
+                        className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed ${
+                          allTodayReadySelected
+                            ? 'bg-[#047857] text-white shadow-xs'
+                            : 'bg-emerald-50 hover:bg-emerald-100 text-[#065F46] border border-emerald-300'
+                        }`}
+                        title="Select only Today's unshipped confirmed orders (excludes orders already shipped earlier today)"
+                      >
+                        <span>⚡ Today&apos;s Unshipped</span>
+                        <span
+                          className={`px-1.5 py-0.2 rounded-full text-[10.5px] font-mono font-black ${
+                            allTodayReadySelected
+                              ? 'bg-white text-[#065F46]'
+                              : 'bg-emerald-200 text-[#065F46]'
+                          }`}
+                        >
+                          {readyTodayOrders.length}
+                        </span>
+                      </button>
+
+                      {/* SELECT CONFIRMED IN CURRENT VIEW */}
+                      <button
+                        type="button"
+                        onClick={() => toggleSelectAll(filteredOrders, true)}
+                        className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 ${
+                          allConfirmedSelected
+                            ? 'bg-[#2E7D32] text-white shadow-xs'
+                            : 'bg-white hover:bg-[#E8F5E9] text-[#2E7D32] border border-[#C8E6C9]'
+                        }`}
+                        title="Select all confirmed/paid orders in current filter, skipping unpaid checkout attempts"
+                      >
+                        <span>✓ Confirmed In View</span>
+                        <span
+                          className={`px-1.5 py-0.2 rounded-full text-[10.5px] font-mono ${
+                            allConfirmedSelected
+                              ? 'bg-white text-[#2E7D32] font-black'
+                              : 'bg-[#E8F5E9] text-[#2E7D32]'
+                          }`}
+                        >
+                          {confirmedInFilter.length}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => toggleSelectAll(filteredOrders, false)}
+                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-gray-100 text-[#5C4A3C] border border-[#E8E0D5] font-semibold text-xs transition-colors cursor-pointer active:scale-95"
+                        title="Select all orders in current filter including unpaid"
+                      >
+                        All In View ({filteredOrders.length})
+                      </button>
+
+                      {selectedOrderIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedOrderIds([])}
+                          className="px-2.5 py-1.5 text-[#7A6F66] hover:text-[#2C241E] text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                          Clear Selection
+                        </button>
+                      )}
+                    </div>
+
+                    {/* 1-CLICK DIRECT PRINT READY TO SHIP LABELS */}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {readyToShipOrders.length > 0 && (
+                        <>
+                          <a
+                            href={`/admin/orders/label/bulk?ids=${readyToShipOrders.map((o) => o.id).join(',')}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-3 py-1.5 rounded-lg bg-[#C4161C] hover:bg-[#A31217] text-white font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 shadow-sm active:scale-95"
+                            title="1-click print India Post 4x6 barcode labels for ALL Ready to Ship orders (includes yesterday after-6 PM + today)"
+                          >
+                            <span>📮 Print Ready IP Labels</span>
+                            <span className="bg-white text-[#C4161C] px-1.5 py-0.2 rounded-full text-[10.5px] font-mono font-black">
+                              {readyToShipOrders.length}
+                            </span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPrintingOrders(readyToShipOrders);
+                              showToast(
+                                `🖨️ Loaded ${readyToShipOrders.length} Ready to Ship orders for printing`,
+                                'success'
+                              );
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-[#2C241E] hover:bg-[#43362A] text-white font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 shadow-sm active:scale-95"
+                            title="Open Box Label print preview directly for ALL Ready to Ship orders"
+                          >
+                            <span>🖨️ Print Ready Box Labels</span>
+                            <span className="bg-[#E5D2BA] text-[#2C241E] px-1.5 py-0.2 rounded-full text-[10.5px] font-mono font-black">
+                              {readyToShipOrders.length}
+                            </span>
+                          </button>
+                        </>
+                      )}
+
+                      {selectedOrderIds.length > 0 && (
+                        <div className="text-xs text-[#7B5B3A] font-bold">
+                          {selectedOrderIds.length} of {filteredOrders.length} selected
+                        </div>
+                      )}
+                    </div>
                   </div>
+
+                  {/* Friendly Carryover Notice when previous-day (after-6 PM) orders are waiting */}
+                  {readyCarryoverOrders.length > 0 && (
+                    <div className="flex items-center justify-between gap-2 flex-wrap pt-1.5 border-t border-[#E8E0D5]/80 text-[11px] text-[#92400E] bg-amber-50/70 -mx-1 px-2.5 py-1.5 rounded-lg">
+                      <div className="flex items-center gap-1.5">
+                        <span>🔔</span>
+                        <span>
+                          <strong>{readyCarryoverOrders.length}</strong> unshipped confirmed{' '}
+                          {readyCarryoverOrders.length === 1 ? 'order' : 'orders'} carried over from before today (e.g. after 6 PM cutoff) +{' '}
+                          <strong>{readyTodayOrders.length}</strong> from today — all included in{' '}
+                          <strong>Ready to Ship ({readyToShipOrders.length})</strong> so nothing is missed.
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })()}
@@ -2309,6 +2460,10 @@ export default function AdminOrdersPage() {
         <ShippingLabelPrintModal
           orders={printingOrders}
           onClose={() => setPrintingOrders(null)}
+          onMarkOrdersShipped={async (orderIds) => {
+            await handleBulkUpdateStatus('shipped', orderIds);
+            setPrintingOrders(null);
+          }}
         />
       )}
 

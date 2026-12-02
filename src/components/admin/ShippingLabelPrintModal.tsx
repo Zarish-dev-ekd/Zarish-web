@@ -14,6 +14,7 @@ import BarcodeSvg from '@/components/admin/BarcodeSvg';
 interface ShippingLabelPrintModalProps {
   orders: Order[];
   onClose: () => void;
+  onMarkOrdersShipped?: (orderIds: string[]) => Promise<void>;
 }
 
 export type ShippingLabelPaperFormat = 'thermal_4x6' | 'a4_sheet';
@@ -28,9 +29,18 @@ export const isConfirmedPaidOrder = (order: Order): boolean => {
   return (isPaid || isConfirmedStatus) && order.order_status?.toLowerCase() !== 'cancelled';
 };
 
+export const isReadyToShipOrder = (order: Order): boolean => {
+  const status = order.order_status?.toLowerCase() || '';
+  if (['shipped', 'delivered', 'cancelled'].includes(status)) return false;
+  const isPaid = order.payment_status?.toLowerCase() === 'paid';
+  const isConfirmedOrProcessing = ['confirmed', 'processing'].includes(status);
+  return isPaid || isConfirmedOrProcessing;
+};
+
 export default function ShippingLabelPrintModal({
   orders,
   onClose,
+  onMarkOrdersShipped,
 }: ShippingLabelPrintModalProps) {
   const [senderInfo, setSenderInfo] = useState<ShippingSenderInfo>(getLocalShippingSender);
   const [paperFormat, setPaperFormat] = useState<ShippingLabelPaperFormat>(() => {
@@ -53,7 +63,9 @@ export default function ShippingLabelPrintModal({
     return confirmedOrders.length > 0;
   });
 
-  const [dateSubFilter, setDateSubFilter] = useState<'all' | 'today' | 'yesterday'>('all');
+  const [dateSubFilter, setDateSubFilter] = useState<'all' | 'ready' | 'today' | 'yesterday'>('all');
+  const [hasPrinted, setHasPrinted] = useState(false);
+  const [markingShipped, setMarkingShipped] = useState(false);
 
   const todayIST = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   const yesterdayIST = new Date(Date.now() - 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -72,14 +84,18 @@ export default function ShippingLabelPrintModal({
   const baseOrders =
     filterConfirmedOnly && confirmedOrders.length > 0 ? confirmedOrders : orders;
 
+  const readyCount = baseOrders.filter(isReadyToShipOrder).length;
   const todayCount = baseOrders.filter((o) => toIST(o.created_at) === todayIST).length;
   const yesterdayCount = baseOrders.filter((o) => toIST(o.created_at) === yesterdayIST).length;
 
   const activeOrders = baseOrders.filter((o) => {
+    if (dateSubFilter === 'ready') return isReadyToShipOrder(o);
     if (dateSubFilter === 'today') return toIST(o.created_at) === todayIST;
     if (dateSubFilter === 'yesterday') return toIST(o.created_at) === yesterdayIST;
     return true;
   });
+
+  const unshippedActiveIds = activeOrders.filter(isReadyToShipOrder).map((o) => o.id);
 
   useEffect(() => {
     setMounted(true);
@@ -117,7 +133,18 @@ export default function ShippingLabelPrintModal({
   }, [onClose]);
 
   const handlePrint = () => {
+    setHasPrinted(true);
     window.print();
+  };
+
+  const handleMarkShippedClick = async () => {
+    if (!onMarkOrdersShipped || unshippedActiveIds.length === 0) return;
+    try {
+      setMarkingShipped(true);
+      await onMarkOrdersShipped(unshippedActiveIds);
+    } finally {
+      setMarkingShipped(false);
+    }
   };
 
   const totalSheets = Math.ceil(activeOrders.length / 4);
@@ -375,12 +402,12 @@ export default function ShippingLabelPrintModal({
             </div>
           )}
 
-          {/* Quick Date-wise Print Filter inside modal */}
-          {(todayCount > 0 || yesterdayCount > 0) && (
+          {/* Quick Date-wise & Unshipped Print Filter inside modal */}
+          {(readyCount > 0 || todayCount > 0 || yesterdayCount > 0) && (
             <div className="px-5 py-2 bg-white border-b border-[#E8E0D5] flex items-center justify-between text-xs flex-wrap gap-2">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="font-bold text-[#2C241E] text-[11px] uppercase tracking-wider flex items-center gap-1 mr-1">
-                  <span>📅 Filter Date:</span>
+                  <span>📅 Filter Batch:</span>
                 </span>
                 <button
                   type="button"
@@ -393,6 +420,20 @@ export default function ShippingLabelPrintModal({
                 >
                   All ({baseOrders.length})
                 </button>
+                {readyCount > 0 && readyCount < baseOrders.length && (
+                  <button
+                    type="button"
+                    onClick={() => setDateSubFilter('ready')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                      dateSubFilter === 'ready'
+                        ? 'bg-[#065F46] text-white shadow-xs'
+                        : 'bg-emerald-50 text-[#065F46] hover:bg-emerald-100 border border-emerald-300'
+                    }`}
+                  >
+                    <span>📦 Unshipped Only</span>
+                    <span className="font-mono text-[10.5px]">({readyCount})</span>
+                  </button>
+                )}
                 {todayCount > 0 && (
                   <button
                     type="button"
@@ -542,7 +583,7 @@ export default function ShippingLabelPrintModal({
                 </>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <button
                 type="button"
                 onClick={onClose}
@@ -550,6 +591,26 @@ export default function ShippingLabelPrintModal({
               >
                 Close
               </button>
+              {onMarkOrdersShipped && unshippedActiveIds.length > 0 && (
+                <button
+                  type="button"
+                  disabled={markingShipped}
+                  onClick={handleMarkShippedClick}
+                  className={`px-4 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer shadow-sm flex items-center gap-1.5 disabled:opacity-50 ${
+                    hasPrinted
+                      ? 'bg-[#065F46] hover:bg-[#047857] text-white ring-2 ring-emerald-400/50 animate-pulse'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  }`}
+                  title="Mark printed orders as Shipped so they automatically clear out of your Ready to Ship queue"
+                >
+                  <span>🚀</span>
+                  <span>
+                    {markingShipped
+                      ? 'Marking Shipped...'
+                      : `Mark ${unshippedActiveIds.length} as Shipped`}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handlePrint}
