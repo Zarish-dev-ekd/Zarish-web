@@ -8,7 +8,7 @@ import ColorImageUploader from '@/components/admin/ColorImageUploader';
 import MultiImageUpload, { UploadedImageItem } from '@/components/admin/MultiImageUpload';
 import ProductSizeChartEditor from '@/components/admin/ProductSizeChartEditor';
 import type { Category, Size, ProductColor, SizeChartConfig, ProductBadge } from '@/lib/types';
-import { resolveUniqueProductSlug } from '@/lib/utils';
+import { resolveUniqueProductSlug, sortSizesByApparelOrder } from '@/lib/utils';
 import { getProductBadges } from '@/lib/badges';
 import Badge from '@/components/product/Badge';
 
@@ -91,7 +91,8 @@ export default function AdminNewProductPage() {
 
         if (cats) setCategories(cats);
         if (clrs) setAvailableColors(clrs);
-        if (szs) setAvailableSizes(szs);
+        const sortedSzs = szs ? sortSizesByApparelOrder(szs as Size[]) : [];
+        if (szs) setAvailableSizes(sortedSzs);
 
         const loadedBadges = await getProductBadges(supabase);
         setAvailableBadges(loadedBadges);

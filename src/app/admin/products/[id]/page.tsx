@@ -8,7 +8,7 @@ import ColorImageUploader from '@/components/admin/ColorImageUploader';
 import MultiImageUpload, { type UploadedImageItem } from '@/components/admin/MultiImageUpload';
 import ProductSizeChartEditor from '@/components/admin/ProductSizeChartEditor';
 import type { Category, Size, ProductColor, Product, SizeChartConfig, ProductBadge } from '@/lib/types';
-import { resolveUniqueProductSlug } from '@/lib/utils';
+import { resolveUniqueProductSlug, sortSizesByApparelOrder } from '@/lib/utils';
 import { getProductBadges, getProductBadge } from '@/lib/badges';
 import Badge from '@/components/product/Badge';
 
@@ -96,7 +96,8 @@ export default function AdminEditProductPage({ params }: EditProductPageProps) {
 
         if (cats) setCategories(cats);
         if (clrs) setAvailableColors(clrs);
-        if (szs) setAvailableSizes(szs);
+        const sortedSzs = szs ? sortSizesByApparelOrder(szs as Size[]) : [];
+        if (szs) setAvailableSizes(sortedSzs);
 
         if (prodErr || !prod) {
           setError('Product not found or failed to load.');
@@ -153,10 +154,13 @@ export default function AdminEditProductPage({ params }: EditProductPageProps) {
         const stdStocksMap: Record<string, number> = {};
         const stdEnabledMap: Record<string, boolean> = {};
 
-        // Initialize standard stocks to 0 for all sizes
+        // Initialize standard stocks to 0 for all sizes.
+        // Only default sizes to enabled if this product has NO saved standard variants yet;
+        // otherwise keep unchecked/disabled sizes disabled so editing doesn't re-enable 0-stock sizes.
+        const hasExistingStandardVariants = Boolean(p.variants?.some((v) => !v.color));
         sizesList.forEach((s) => {
           stdStocksMap[s.id] = 0;
-          stdEnabledMap[s.id] = true;
+          stdEnabledMap[s.id] = !hasExistingStandardVariants;
         });
 
         if (p.variants && p.variants.length > 0) {
@@ -256,11 +260,12 @@ export default function AdminEditProductPage({ params }: EditProductPageProps) {
         setCardCoverColorId(detectedCoverColorId || initialColorIds[0] || '');
 
         // Make sure all sizes for active colors have initialized stock keys
+        // Keep sizes not present in saved product_variants disabled so editing never silently re-enables 0-stock sizes.
         initialColorIds.forEach((cId) => {
           sizesList.forEach((s) => {
             const key = `${cId}_${s.id}`;
             if (stocksMap[key] === undefined) stocksMap[key] = 0;
-            if (enabledMap[key] === undefined) enabledMap[key] = true;
+            if (enabledMap[key] === undefined) enabledMap[key] = false;
           });
         });
 

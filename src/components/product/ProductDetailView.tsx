@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { formatPrice, optimizeCloudinaryUrl } from '@/lib/utils';
+import { formatPrice, optimizeCloudinaryUrl, sortSizesByApparelOrder } from '@/lib/utils';
 import { IconArrowRight, IconTruck, IconShield, IconPackage, IconShoppingBag, IconRuler, IconTapeMeasure, IconWhatsapp, IconShare } from '@/components/icons';
 import Badge from './Badge';
 import WishlistButton from './WishlistButton';
@@ -132,7 +132,10 @@ export default function ProductDetailView({ product, settings, colors = [] }: Pr
       }
     }
 
-    const sizeMap = new Map<string, { id: string; name: string; stock: number; inStock: boolean }>();
+    const sizeMap = new Map<
+      string,
+      { id: string; name: string; stock: number; inStock: boolean; display_order?: number | null }
+    >();
     variants.forEach((v) => {
       if (v.size) {
         const existing = sizeMap.get(v.size.name);
@@ -145,17 +148,20 @@ export default function ProductDetailView({ product, settings, colors = [] }: Pr
             name: v.size.name,
             stock: v.stock_quantity ?? 0,
             inStock: (v.stock_quantity ?? 0) > 0,
+            display_order: v.size.display_order,
           });
         }
       }
     });
 
-    return Array.from(sizeMap.values());
+    return sortSizesByApparelOrder(Array.from(sizeMap.values()));
   }, [product.variants, selectedColor, productColors]);
 
-  const [selectedSize, setSelectedSize] = useState<string>(
-    availableSizes.length > 0 ? availableSizes[0].name : 'Standard'
-  );
+  const [selectedSize, setSelectedSize] = useState<string>(() => {
+    const firstInStock = availableSizes.find((s) => s.inStock);
+    if (firstInStock) return firstInStock.name;
+    return availableSizes.length > 0 ? availableSizes[0].name : 'Standard';
+  });
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState<'details' | 'materials'>('details');
 

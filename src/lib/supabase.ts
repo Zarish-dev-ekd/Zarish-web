@@ -5,6 +5,7 @@
 
 import { cache } from 'react';
 import { createClient } from '@/utils/supabase/server';
+import { sortSizesByApparelOrder } from '@/lib/utils';
 import type {
   Announcement,
   NavigationItem,
@@ -173,7 +174,7 @@ export async function getSizes(): Promise<Size[]> {
       .order('display_order', { ascending: true });
 
     if (error || !data) return [];
-    return data as Size[];
+    return sortSizesByApparelOrder(data as Size[]);
   } catch {
     return [];
   }

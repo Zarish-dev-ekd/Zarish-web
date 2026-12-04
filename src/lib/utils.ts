@@ -147,3 +147,91 @@ export async function resolveUniqueProductSlug(
   }
 }
 
+/**
+ * Standard apparel size ranking so clothing sizes ALWAYS appear
+ * in natural fashion order (XXS -> XS -> S -> M -> L -> XL -> XXL/2XL -> XXXL/3XL -> 4XL -> 5XL -> FREE SIZE),
+ * even if custom sizes were added later with display_order = 0.
+ */
+export function getApparelSizeRank(sizeName: string | null | undefined): number {
+  const raw = (sizeName || '').trim().toUpperCase();
+  if (!raw) return 9999;
+
+  const compact = raw.replace(/[\s\-_]+/g, '');
+
+  const fixedRanks: Record<string, number> = {
+    XXXS: 10,
+    '3XS': 10,
+    XXS: 20,
+    '2XS': 20,
+    XS: 30,
+    S: 40,
+    SMALL: 40,
+    M: 50,
+    MEDIUM: 50,
+    L: 60,
+    LARGE: 60,
+    XL: 70,
+    '1XL': 70,
+    XXL: 80,
+    '2XL': 80,
+    XXXL: 90,
+    '3XL': 90,
+    XXXXL: 100,
+    '4XL': 100,
+    XXXXXL: 110,
+    '5XL': 110,
+    XXXXXXL: 120,
+    '6XL': 120,
+    '7XL': 130,
+    '8XL': 140,
+    '9XL': 150,
+    '10XL': 160,
+    FREESIZE: 500,
+    FREE: 500,
+    ONESIZE: 505,
+    OS: 505,
+    STANDARD: 510,
+  };
+
+  if (compact in fixedRanks) {
+    return fixedRanks[compact];
+  }
+
+  const nxlMatch = compact.match(/^(\d+)XL$/);
+  if (nxlMatch) {
+    return 60 + parseInt(nxlMatch[1], 10) * 10;
+  }
+
+  const xRepeatMatch = compact.match(/^(X+)L$/);
+  if (xRepeatMatch) {
+    return 60 + xRepeatMatch[1].length * 10;
+  }
+
+  const numMatch = compact.match(/^(\d+(?:\.\d+)?)$/);
+  if (numMatch) {
+    return 200 + parseFloat(numMatch[1]);
+  }
+
+  return 1000;
+}
+
+/**
+ * Sorts any array of size-like items into natural apparel order
+ * (XS -> S -> M -> L -> XL -> XXL -> XXXL -> 4XL -> ... -> FREE SIZE).
+ */
+export function sortSizesByApparelOrder<T extends { name: string; display_order?: number | null }>(
+  items: T[]
+): T[] {
+  return [...items].sort((a, b) => {
+    const rankA = getApparelSizeRank(a.name);
+    const rankB = getApparelSizeRank(b.name);
+    if (rankA !== rankB) return rankA - rankB;
+
+    const orderA = a.display_order ?? 9999;
+    const orderB = b.display_order ?? 9999;
+    if (orderA !== orderB) return orderA - orderB;
+
+    return a.name.localeCompare(b.name);
+  });
+}
+

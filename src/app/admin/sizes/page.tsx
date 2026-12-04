@@ -10,6 +10,7 @@ import {
   saveSizeGuideConfigLocally,
 } from '@/lib/sizeChart';
 import type { Size, ProductColor, SizeMeasurementRow } from '@/lib/types';
+import { getApparelSizeRank, sortSizesByApparelOrder } from '@/lib/utils';
 import { IconRuler, IconTapeMeasure } from '@/components/icons';
 import ImageUpload from '@/components/admin/ImageUpload';
 
@@ -20,7 +21,9 @@ const STANDARD_SIZES = [
   { name: 'L', slug: 'l', display_order: 4 },
   { name: 'XL', slug: 'xl', display_order: 5 },
   { name: 'XXL', slug: 'xxl', display_order: 6 },
-  { name: 'FREE SIZE', slug: 'free-size', display_order: 7 },
+  { name: 'XXXL', slug: 'xxxl', display_order: 7 },
+  { name: '4XL', slug: '4xl', display_order: 8 },
+  { name: 'FREE SIZE', slug: 'free-size', display_order: 9 },
 ];
 
 export default function AdminSizesAndColorsPage() {
@@ -72,7 +75,10 @@ export default function AdminSizesAndColorsPage() {
         .order('display_order', { ascending: true });
 
       if (error) throw error;
-      setSizes(data || []);
+      const sortedSizes = sortSizesByApparelOrder((data || []) as Size[]);
+      setSizes(sortedSizes);
+      const maxOrder = sortedSizes.reduce((max, s) => Math.max(max, s.display_order || 0), 0);
+      setSizeDisplayOrder(String(maxOrder + 1));
     } catch (err: any) {
       console.error('Error fetching sizes:', err);
       setError(err?.message || 'Failed to load sizes');
@@ -151,6 +157,10 @@ export default function AdminSizesAndColorsPage() {
   const handleSizeNameChange = (val: string) => {
     setSizeName(val);
     setSizeSlug(val.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-'));
+    const suggestedRank = getApparelSizeRank(val);
+    if (suggestedRank < 900) {
+      setSizeDisplayOrder(String(Math.round(suggestedRank / 10)));
+    }
   };
 
   const handleSizeSubmit = async (e: React.FormEvent) => {
@@ -162,11 +172,15 @@ export default function AdminSizesAndColorsPage() {
     setSuccess(null);
 
     try {
+      const parsedOrder = parseInt(sizeDisplayOrder, 10);
+      const fallbackOrder = sizes.reduce((max, s) => Math.max(max, s.display_order || 0), 0) + 1;
+      const finalOrder = Number.isFinite(parsedOrder) && parsedOrder > 0 ? parsedOrder : fallbackOrder;
+
       const { error: insertErr } = await supabase.from('sizes').insert([
         {
           name: sizeName.trim().toUpperCase(),
           slug: sizeSlug.trim() || sizeName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-          display_order: parseInt(sizeDisplayOrder, 10) || 0,
+          display_order: finalOrder,
           is_active: sizeIsActive,
         },
       ]);
@@ -176,7 +190,6 @@ export default function AdminSizesAndColorsPage() {
       setSuccess('Size added successfully!');
       setSizeName('');
       setSizeSlug('');
-      setSizeDisplayOrder('0');
       fetchSizes();
     } catch (err: any) {
       setError(err?.message || 'Failed to add size');
