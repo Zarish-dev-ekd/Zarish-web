@@ -419,6 +419,29 @@ export function IconCheck({ className, size = 16 }: IconProps) {
   );
 }
 
+export function IconHandTap({ className, size = 17 }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.85"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M6.4 4.2a5.2 5.2 0 0 1 8.2 0" opacity="0.9" />
+      <path d="M9 14.8V6.4a1.5 1.5 0 0 1 3 0v5.3" />
+      <path d="M12 11.2a1.4 1.4 0 0 1 2.8 0v1.2" />
+      <path d="M14.8 11.8a1.4 1.4 0 0 1 2.8 0v1.1" />
+      <path d="M17.6 12.6a1.35 1.35 0 0 1 2.7 0v3.3a5.8 5.8 0 0 1-5.8 5.8h-2.1a4.7 4.7 0 0 1-3.55-1.62l-2.95-3.4a1.45 1.45 0 0 1 2.18-1.91L9 16.0" />
+    </svg>
+  );
+}
+
 export function IconTwitter({ className, size = 16 }: IconProps) {
   return (
     <svg

@@ -3,6 +3,8 @@
 import { useState, useMemo } from 'react';
 import Link from 'next/link';
 import type { Size } from '@/lib/types';
+import { sortSizesByApparelOrder } from '@/lib/utils';
+import { IconHandTap } from '@/components/icons';
 
 interface ShopBySizeProps {
   sizes?: Size[];
@@ -18,12 +20,10 @@ export default function ShopBySize({
   sectionSubtitle = 'Find the perfect fit for you.',
   ctaText = 'EXPLORE STYLES IN MY SIZE',
 }: ShopBySizeProps) {
-  // Use only active sizes from database
+  // Use only active sizes from database sorted in natural apparel order
   const displaySizes = useMemo(() => {
     if (!sizes || sizes.length === 0) return [];
-    return sizes
-      .filter((s) => s.is_active)
-      .sort((a, b) => a.display_order - b.display_order);
+    return sortSizesByApparelOrder(sizes.filter((s) => s.is_active));
   }, [sizes]);
 
   const [selectedSize, setSelectedSize] = useState<string>(() => {
@@ -110,15 +110,13 @@ export default function ShopBySize({
             {/* Pill Action Button */}
             <Link
               href={ctaHref}
-              className="inline-flex items-center justify-center gap-1.5 px-6 sm:px-8 py-2.5 sm:py-3 rounded-full bg-[#613B24] hover:bg-[#4E2F1C] text-white text-[11px] sm:text-xs font-bold tracking-[0.12em] uppercase transition-all duration-300 shadow-[0_3px_14px_rgba(97,59,36,0.25)] hover:shadow-[0_5px_18px_rgba(97,59,36,0.35)] active:scale-[0.98] group cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-6 sm:px-8 py-2.5 sm:py-3 rounded-full bg-[#613B24] hover:bg-[#4E2F1C] text-white text-[11px] sm:text-xs font-bold tracking-[0.12em] uppercase transition-all duration-300 shadow-[0_3px_14px_rgba(97,59,36,0.25)] hover:shadow-[0_5px_18px_rgba(97,59,36,0.35)] active:scale-[0.98] group cursor-pointer"
             >
+              <IconHandTap
+                size={17}
+                className="shrink-0 transition-transform duration-300 group-hover:-translate-y-0.5 group-active:scale-90"
+              />
               <span>{ctaText}</span>
-              <span
-                className="text-xs transition-transform duration-300 group-hover:translate-x-1"
-                aria-hidden="true"
-              >
-                
-              </span>
             </Link>
 
           </div>
