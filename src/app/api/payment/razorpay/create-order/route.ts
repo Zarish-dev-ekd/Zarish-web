@@ -60,12 +60,59 @@ export async function POST(request: Request) {
       total_price: number;
       image_url?: string;
     }> = [];
+    const itemVariantMeta: Array<{
+      productId: string;
+      size: string;
+      color: string | null;
+      quantity: number;
+    }> = [];
+
+    // Helper: check available stock for a product's requested (size, color) variant
+    const checkAvailableStock = (
+      prod: any,
+      requestedSize: string | null | undefined,
+      requestedColor: string | null | undefined
+    ): number => {
+      const activeVariants = Array.isArray(prod.variants)
+        ? prod.variants.filter((v: any) => v.is_active !== false)
+        : [];
+      if (activeVariants.length === 0) {
+        return Number(prod.stock_quantity ?? 0);
+      }
+
+      let matched = activeVariants;
+      const cleanColor = requestedColor ? String(requestedColor).trim().toLowerCase() : '';
+      const cleanSize = requestedSize ? String(requestedSize).trim().toLowerCase() : '';
+
+      if (cleanColor) {
+        const byColor = matched.filter(
+          (v: any) => (v.color || '').trim().toLowerCase() === cleanColor
+        );
+        if (byColor.length > 0) matched = byColor;
+      }
+
+      if (cleanSize && cleanSize !== 'standard') {
+        const bySize = matched.filter(
+          (v: any) => (v.size?.name || '').trim().toLowerCase() === cleanSize
+        );
+        if (bySize.length > 0) {
+          matched = bySize;
+        } else {
+          // Requested size exists on variants list? If not found at all, return 0
+          return 0;
+        }
+      }
+
+      return matched.reduce((sum: number, v: any) => sum + Number(v.stock_quantity ?? 0), 0);
+    };
 
     // Case 1: Single direct purchase (from Product detail page)
     if (productId) {
       const cleanId = String(productId).trim();
       const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanId);
-      let query = adminSupabase.from('products').select(`*, images:product_images(*)`);
+      let query = adminSupabase
+        .from('products')
+        .select(`*, images:product_images(*), variants:product_variants(*, size:sizes(name))`);
       if (isUUID) {
         query = query.eq('id', cleanId);
       } else {
@@ -77,9 +124,23 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Product not found.' }, { status: 404 });
       }
 
-      // Security: Validate price strictly from the database product record
+      // Security: Validate price and live stock strictly from database
       const unitPrice = Number(product.price);
       const q = Math.max(1, Number(quantity));
+      const available = checkAvailableStock(product, size, color);
+      if (available <= 0) {
+        return NextResponse.json(
+          { error: `Sorry, ${product.name}${size && size !== 'Standard' ? ` (Size ${size})` : ''} is currently out of stock.` },
+          { status: 400 }
+        );
+      }
+      if (q > available) {
+        return NextResponse.json(
+          { error: `Sorry, only ${available} piece${available === 1 ? '' : 's'} of ${product.name}${size && size !== 'Standard' ? ` (Size ${size})` : ''} left in stock.` },
+          { status: 400 }
+        );
+      }
+
       const totalItemPrice = unitPrice * q;
       calculatedTotal += totalItemPrice;
 
@@ -97,12 +158,20 @@ export async function POST(request: Request) {
         total_price: totalItemPrice,
         image_url: primaryImg,
       });
+      itemVariantMeta.push({
+        productId: product.id,
+        size: size || 'Standard',
+        color: color ? String(color).trim() : null,
+        quantity: q,
+      });
     } else if (Array.isArray(items) && items.length > 0) {
       // Case 2: Multi-item cart purchase
       for (const it of items) {
         const cleanProdId = String(it.productId).trim();
         const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanProdId);
-        let prodQuery = adminSupabase.from('products').select(`*, images:product_images(*)`);
+        let prodQuery = adminSupabase
+          .from('products')
+          .select(`*, images:product_images(*), variants:product_variants(*, size:sizes(name))`);
         if (isUUID) {
           prodQuery = prodQuery.eq('id', cleanProdId);
         } else {
@@ -111,9 +180,26 @@ export async function POST(request: Request) {
         const { data: prod } = await prodQuery.maybeSingle();
 
         if (prod) {
-          // Security: Validate price strictly from the database product record
+          // Security: Validate price and live stock strictly from database
           const unitPrice = Number(prod.price);
           const q = Math.max(1, Number(it.quantity || 1));
+          const reqSize = it.size || 'Standard';
+          const reqColor = it.color ? String(it.color).trim() : null;
+          const available = checkAvailableStock(prod, reqSize, reqColor);
+
+          if (available <= 0) {
+            return NextResponse.json(
+              { error: `Sorry, ${prod.name}${reqSize !== 'Standard' ? ` (Size ${reqSize})` : ''} is currently out of stock.` },
+              { status: 400 }
+            );
+          }
+          if (q > available) {
+            return NextResponse.json(
+              { error: `Sorry, only ${available} piece${available === 1 ? '' : 's'} of ${prod.name}${reqSize !== 'Standard' ? ` (Size ${reqSize})` : ''} left in stock.` },
+              { status: 400 }
+            );
+          }
+
           const totalItemPrice = unitPrice * q;
           calculatedTotal += totalItemPrice;
 
@@ -125,11 +211,17 @@ export async function POST(request: Request) {
           orderItemsToInsert.push({
             product_id: prod.id,
             product_name: prod.name,
-            size: it.size || 'Standard',
+            size: reqSize,
             quantity: q,
             unit_price: unitPrice,
             total_price: totalItemPrice,
             image_url: primaryImg,
+          });
+          itemVariantMeta.push({
+            productId: prod.id,
+            size: reqSize,
+            color: reqColor,
+            quantity: q,
           });
         }
       }
@@ -206,6 +298,7 @@ export async function POST(request: Request) {
       deliveryMethodTitle: deliveryDetails.deliveryMethodTitle,
       deliveryFee: deliveryDetails.deliveryFee,
       deliveryTime: deliveryDetails.deliveryTime,
+      ...(itemVariantMeta.some((m) => m.color) ? { _itemMeta: itemVariantMeta } : {}),
     };
 
     // Generate readable order number: ZR-XXXXXX

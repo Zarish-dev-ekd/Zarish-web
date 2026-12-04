@@ -1,3 +1,4 @@
+import { revalidatePath } from 'next/cache';
 import { createAdminClient } from '@/utils/supabase/admin';
 import { sendOrderConfirmationEmail, sendAdminNewOrderEmail } from '@/lib/email';
 
@@ -85,7 +86,7 @@ export async function fulfillPaidOrder(params: FulfillOrderParams): Promise<Fulf
       };
     }
 
-    // ── UPDATE ORDER STATUS TO PAID ──
+    // ── ATOMIC UPDATE ORDER STATUS TO PAID (prevents verify + webhook race double-deduction) ──
     const updatePayload: Record<string, any> = {
       payment_status: 'PAID',
       order_status: 'confirmed',
@@ -97,23 +98,119 @@ export async function fulfillPaidOrder(params: FulfillOrderParams): Promise<Fulf
       updatePayload.razorpay_signature = razorpaySignature;
     }
 
-    const { error: updateErr } = await supabase
+    const { data: updatedRows, error: updateErr } = await supabase
       .from('orders')
       .update(updatePayload)
-      .eq('id', order.id);
+      .eq('id', order.id)
+      .neq('payment_status', 'PAID')
+      .neq('payment_status', 'paid')
+      .select('id');
 
     if (updateErr) {
       console.error(`[Order Fulfillment - ${source}] Error updating order to PAID:`, updateErr);
       return { success: false, error: 'Failed to update order status in database.' };
     }
 
+    if (!updatedRows || updatedRows.length === 0) {
+      console.info(
+        `[Order Fulfillment - ${source}] Order ${order.order_number} was concurrently marked PAID. Skipping duplicate fulfillment.`
+      );
+      return {
+        success: true,
+        alreadyPaid: true,
+        orderNumber: order.order_number,
+      };
+    }
+
     console.info(`[Order Fulfillment - ${source}] Order ${order.order_number} marked as PAID successfully.`);
 
-    // ── IDEMPOTENT STOCK DEDUCTION ──
+    // Parse optional variant color metadata saved in shipping_address._itemMeta
+    const shippingAddrObj: any =
+      typeof order.shipping_address === 'string'
+        ? (() => {
+            try {
+              return JSON.parse(order.shipping_address);
+            } catch {
+              return {};
+            }
+          })()
+        : order.shipping_address || {};
+    const itemMetaList: Array<{ productId?: string; size?: string; color?: string | null }> =
+      Array.isArray(shippingAddrObj?._itemMeta) ? shippingAddrObj._itemMeta : [];
+
+    // ── IDEMPOTENT SIZE/VARIANT + PRODUCT STOCK DEDUCTION ──
     if (Array.isArray(order.items) && order.items.length > 0) {
-      for (const item of order.items) {
-        if (item.product_id) {
-          try {
+      for (let idx = 0; idx < order.items.length; idx++) {
+        const item = order.items[idx];
+        if (!item.product_id) continue;
+
+        const qtyToDeduct = Math.max(1, Number(item.quantity || 1));
+        const itemSize = (item.size || '').trim().toLowerCase();
+        const metaEntry =
+          itemMetaList[idx] && itemMetaList[idx].productId === item.product_id
+            ? itemMetaList[idx]
+            : itemMetaList.find(
+                (m) =>
+                  m.productId === item.product_id &&
+                  (m.size || '').trim().toLowerCase() === itemSize
+              );
+        const itemColor = (item.color || metaEntry?.color || '').trim().toLowerCase();
+
+        try {
+          // 1. Check all variants for this product
+          const { data: variants } = await supabase
+            .from('product_variants')
+            .select('id, stock_quantity, color, is_active, size:sizes(name)')
+            .eq('product_id', item.product_id);
+
+          if (variants && variants.length > 0) {
+            // Find matching variant(s) by size (and color if provided)
+            let candidates = variants.filter((v: any) => v.is_active !== false);
+            if (itemColor) {
+              const colorMatched = candidates.filter(
+                (v: any) => (v.color || '').trim().toLowerCase() === itemColor
+              );
+              if (colorMatched.length > 0) candidates = colorMatched;
+            }
+            if (itemSize && itemSize !== 'standard') {
+              const sizeMatched = candidates.filter(
+                (v: any) => (v.size?.name || '').trim().toLowerCase() === itemSize
+              );
+              if (sizeMatched.length > 0) candidates = sizeMatched;
+            }
+
+            // Deduct across matched variants (prefer variants with positive stock)
+            candidates.sort((a: any, b: any) => Number(b.stock_quantity || 0) - Number(a.stock_quantity || 0));
+            let remaining = qtyToDeduct;
+            const updatedStocks = new Map<string, number>();
+
+            for (const v of candidates) {
+              if (remaining <= 0) break;
+              const currentQty = Number(v.stock_quantity || 0);
+              if (currentQty <= 0) continue;
+              const deduct = Math.min(currentQty, remaining);
+              const nextQty = Math.max(0, currentQty - deduct);
+              remaining -= deduct;
+              updatedStocks.set(v.id, nextQty);
+
+              await supabase
+                .from('product_variants')
+                .update({ stock_quantity: nextQty })
+                .eq('id', v.id);
+            }
+
+            // Sync products.stock_quantity to exact sum of all variants
+            const syncedTotalStock = variants.reduce((sum: number, v: any) => {
+              const q = updatedStocks.has(v.id) ? updatedStocks.get(v.id)! : Number(v.stock_quantity || 0);
+              return sum + Math.max(0, q);
+            }, 0);
+
+            await supabase
+              .from('products')
+              .update({ stock_quantity: syncedTotalStock })
+              .eq('id', item.product_id);
+          } else {
+            // Fallback for products without variants
             const { data: prod } = await supabase
               .from('products')
               .select('id, stock_quantity')
@@ -121,16 +218,23 @@ export async function fulfillPaidOrder(params: FulfillOrderParams): Promise<Fulf
               .single();
 
             if (prod && typeof prod.stock_quantity === 'number') {
-              const newStock = Math.max(0, prod.stock_quantity - Number(item.quantity || 1));
+              const newStock = Math.max(0, prod.stock_quantity - qtyToDeduct);
               await supabase
                 .from('products')
                 .update({ stock_quantity: newStock })
                 .eq('id', prod.id);
             }
-          } catch (stockErr) {
-            console.error(`[Order Fulfillment] Error deducting stock for product ${item.product_id}:`, stockErr);
           }
+        } catch (stockErr) {
+          console.error(`[Order Fulfillment] Error deducting stock for product ${item.product_id}:`, stockErr);
         }
+      }
+
+      // Refresh cached storefront product pages so sold-out sizes update immediately
+      try {
+        revalidatePath('/', 'layout');
+      } catch {
+        // Safe to ignore outside Next request context
       }
     }
 
@@ -156,15 +260,25 @@ export async function fulfillPaidOrder(params: FulfillOrderParams): Promise<Fulf
 
     // ── ASYNCHRONOUS EMAIL DISPATCH ──
     try {
-      const emailItems = (order.items || []).map((it: any) => ({
-        name: it.product_name || 'Product',
-        size: it.size || null,
-        color: null,
-        quantity: Number(it.quantity || 1),
-        unitPrice: Number(it.unit_price || 0),
-        totalPrice: Number(it.total_price || 0),
-        imageUrl: it.image_url || null,
-      }));
+      const emailItems = (order.items || []).map((it: any, idx: number) => {
+        const meta =
+          itemMetaList[idx] && itemMetaList[idx].productId === it.product_id
+            ? itemMetaList[idx]
+            : itemMetaList.find(
+                (m) =>
+                  m.productId === it.product_id &&
+                  (m.size || '').trim().toLowerCase() === (it.size || '').trim().toLowerCase()
+              );
+        return {
+          name: it.product_name || 'Product',
+          size: it.size || null,
+          color: it.color || meta?.color || null,
+          quantity: Number(it.quantity || 1),
+          unitPrice: Number(it.unit_price || 0),
+          totalPrice: Number(it.total_price || 0),
+          imageUrl: it.image_url || null,
+        };
+      });
 
       const emailPayload = {
         orderNumber: order.order_number,
