@@ -13,6 +13,7 @@ import ProductShareModal from './ProductShareModal';
 import { useCart } from '@/context/CartContext';
 import type { Product, SiteSettings, ProductColor } from '@/lib/types';
 import { getProductBadge } from '@/lib/badges';
+import { useStockBadgeConfig } from '@/lib/stock-badge-settings';
 
 interface ProductDetailViewProps {
   product: Product;
@@ -23,6 +24,7 @@ interface ProductDetailViewProps {
 export default function ProductDetailView({ product, settings, colors = [] }: ProductDetailViewProps) {
   const router = useRouter();
   const customBadge = getProductBadge(product);
+  const stockBadgeConfig = useStockBadgeConfig();
   // Checkout modal state
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   // Size Guide modal state
@@ -201,6 +203,10 @@ export default function ProductDetailView({ product, settings, colors = [] }: Pr
   }, [product.variants, product.stock_quantity, selectedColor, selectedSize, productColors.length, availableSizes.length]);
 
   const isCurrentInStock = currentStock > 0;
+  const showLowStockIndicator =
+    isCurrentInStock &&
+    stockBadgeConfig.enable_low_stock_badge &&
+    currentStock <= (stockBadgeConfig.low_stock_threshold || 3);
 
   // Auto-adjust quantity if stock changes
   useEffect(() => {
@@ -687,7 +693,7 @@ export default function ProductDetailView({ product, settings, colors = [] }: Pr
                   <span className="text-xs sm:text-sm font-medium text-[#DC2626]">
                     Out of stock
                   </span>
-                ) : currentStock <= 3 ? (
+                ) : showLowStockIndicator ? (
                   <span className="text-xs sm:text-sm font-medium text-[#EA580C]">
                     Only {currentStock} left in stock
                   </span>
@@ -708,7 +714,7 @@ export default function ProductDetailView({ product, settings, colors = [] }: Pr
                   <span className="text-xs sm:text-sm font-medium text-[#DC2626]">
                     Out of stock
                   </span>
-                ) : currentStock <= 3 ? (
+                ) : showLowStockIndicator ? (
                   <span className="text-xs sm:text-sm font-medium text-[#EA580C]">
                     Only {currentStock} left in stock
                   </span>
