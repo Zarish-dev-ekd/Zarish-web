@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { formatPrice, optimizeCloudinaryUrl, sortSizesByApparelOrder } from '@/lib/utils';
+import { formatPrice, optimizeCloudinaryUrl, sortSizesByApparelOrder, isProductRestockingSoon } from '@/lib/utils';
 import { IconArrowRight, IconTruck, IconShield, IconPackage, IconShoppingBag, IconRuler, IconTapeMeasure, IconWhatsapp, IconShare } from '@/components/icons';
 import Badge from './Badge';
 import WishlistButton from './WishlistButton';
@@ -203,6 +203,12 @@ export default function ProductDetailView({ product, settings, colors = [] }: Pr
   }, [product.variants, product.stock_quantity, selectedColor, selectedSize, productColors.length, availableSizes.length]);
 
   const isCurrentInStock = currentStock > 0;
+  const totalProductStock =
+    product.variants && product.variants.length > 0
+      ? product.variants.reduce((sum, v) => sum + (v.stock_quantity ?? 0), 0)
+      : (product.stock_quantity ?? 0);
+  const isProductOutOfStock = totalProductStock <= 0;
+  const isRestockingSoon = isProductRestockingSoon(product);
   const showLowStockIndicator =
     isCurrentInStock &&
     stockBadgeConfig.enable_low_stock_badge &&
@@ -375,8 +381,17 @@ export default function ProductDetailView({ product, settings, colors = [] }: Pr
               </div>
             )}
 
+            {/* Center Overlay: Restocking Soon (when entire product is out of stock & marked will restock) */}
+            {isProductOutOfStock && isRestockingSoon && (
+              <div className="absolute inset-0 bg-[#2C1D13]/20 backdrop-blur-[1px] flex items-center justify-center z-10 pointer-events-none px-4">
+                <span className="bg-white/95 text-[#2C1D13] border border-[#E2D5C7] px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold tracking-[0.18em] uppercase shadow-[0_6px_24px_rgba(44,29,19,0.2)] text-center">
+                  Restocking Soon
+                </span>
+              </div>
+            )}
+
             {/* Bottom-Right: Stock / Sold Out Badge */}
-            {product.stock_quantity <= 0 && (
+            {isProductOutOfStock && (
               <div className="absolute bottom-3.5 right-3.5 sm:bottom-5 sm:right-5 z-10 pointer-events-none">
                 <Badge variant="out-of-stock" />
               </div>
@@ -692,6 +707,11 @@ export default function ProductDetailView({ product, settings, colors = [] }: Pr
                 {!isCurrentInStock ? (
                   <span className="text-xs sm:text-sm font-medium text-[#DC2626]">
                     Out of stock
+                    {isRestockingSoon && (
+                      <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase bg-[#FAF6F0] text-[#7B5B3A] border border-[#E2D5C7]">
+                        Restocking Soon
+                      </span>
+                    )}
                   </span>
                 ) : showLowStockIndicator ? (
                   <span className="text-xs sm:text-sm font-medium text-[#EA580C]">
@@ -713,6 +733,11 @@ export default function ProductDetailView({ product, settings, colors = [] }: Pr
                 {!isCurrentInStock ? (
                   <span className="text-xs sm:text-sm font-medium text-[#DC2626]">
                     Out of stock
+                    {isRestockingSoon && (
+                      <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase bg-[#FAF6F0] text-[#7B5B3A] border border-[#E2D5C7]">
+                        Restocking Soon
+                      </span>
+                    )}
                   </span>
                 ) : showLowStockIndicator ? (
                   <span className="text-xs sm:text-sm font-medium text-[#EA580C]">

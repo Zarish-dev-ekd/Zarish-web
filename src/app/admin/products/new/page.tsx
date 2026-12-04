@@ -8,7 +8,7 @@ import ColorImageUploader from '@/components/admin/ColorImageUploader';
 import MultiImageUpload, { UploadedImageItem } from '@/components/admin/MultiImageUpload';
 import ProductSizeChartEditor from '@/components/admin/ProductSizeChartEditor';
 import type { Category, Size, ProductColor, SizeChartConfig, ProductBadge } from '@/lib/types';
-import { resolveUniqueProductSlug, sortSizesByApparelOrder } from '@/lib/utils';
+import { resolveUniqueProductSlug, sortSizesByApparelOrder, RESTOCKING_SOON_TAG } from '@/lib/utils';
 import { getProductBadges } from '@/lib/badges';
 import Badge from '@/components/product/Badge';
 
@@ -43,6 +43,7 @@ export default function AdminNewProductPage() {
   const [isFeatured, setIsFeatured] = useState(false);
   const [isNewArrival, setIsNewArrival] = useState(true);
   const [isOnSale, setIsOnSale] = useState(false);
+  const [willRestock, setWillRestock] = useState(false);
 
   // Size Chart Configuration
   const [sizeChartConfig, setSizeChartConfig] = useState<SizeChartConfig>({
@@ -364,9 +365,10 @@ export default function AdminNewProductPage() {
       );
 
       const selectedBadgeObj = availableBadges.find((b) => b.id === selectedBadgeId);
+      const baseTags = willRestock ? [RESTOCKING_SOON_TAG] : [];
       const tagsList = selectedBadgeObj
-        ? [`badge_data:${JSON.stringify(selectedBadgeObj)}`, `badge_id:${selectedBadgeObj.id}`]
-        : [];
+        ? [...baseTags, `badge_data:${JSON.stringify(selectedBadgeObj)}`, `badge_id:${selectedBadgeObj.id}`]
+        : baseTags;
 
       // 1. Insert product row
       const insertPayload: any = {
@@ -1261,6 +1263,33 @@ export default function AdminNewProductPage() {
                   />
                   <span>Mark as Sale / Promo Item</span>
                 </label>
+
+                <div
+                  className={`mt-1 rounded-lg p-3 border transition-colors ${
+                    totalStock <= 0
+                      ? 'bg-[#FAF6F0] border-[#D8C5B0]'
+                      : 'bg-[#FAF8F5]/60 border-[#EFEAE2]'
+                  }`}
+                >
+                  <label className="flex items-start gap-2.5 cursor-pointer text-sm text-[#2C241E]">
+                    <input
+                      type="checkbox"
+                      className="w-4 h-4 mt-0.5 accent-[#7B5B3A] rounded cursor-pointer shrink-0"
+                      checked={willRestock}
+                      onChange={(e) => setWillRestock(e.target.checked)}
+                    />
+                    <div>
+                      <span className="font-semibold block leading-snug">
+                        This item will restock
+                      </span>
+                      <span className="text-[11px] text-[#7A6F66] block mt-0.5">
+                        When out of stock (0 units), displays{' '}
+                        <strong className="text-[#2C241E]">&ldquo;Restocking Soon&rdquo;</strong>{' '}
+                        in the center of the product card.
+                      </span>
+                    </div>
+                  </label>
+                </div>
               </div>
 
               <button

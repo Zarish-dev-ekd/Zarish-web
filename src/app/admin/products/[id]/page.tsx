@@ -8,7 +8,7 @@ import ColorImageUploader from '@/components/admin/ColorImageUploader';
 import MultiImageUpload, { type UploadedImageItem } from '@/components/admin/MultiImageUpload';
 import ProductSizeChartEditor from '@/components/admin/ProductSizeChartEditor';
 import type { Category, Size, ProductColor, Product, SizeChartConfig, ProductBadge } from '@/lib/types';
-import { resolveUniqueProductSlug, sortSizesByApparelOrder } from '@/lib/utils';
+import { resolveUniqueProductSlug, sortSizesByApparelOrder, RESTOCKING_SOON_TAG, isProductRestockingSoon } from '@/lib/utils';
 import { getProductBadges, getProductBadge } from '@/lib/badges';
 import Badge from '@/components/product/Badge';
 
@@ -48,6 +48,7 @@ export default function AdminEditProductPage({ params }: EditProductPageProps) {
   const [isFeatured, setIsFeatured] = useState(false);
   const [isNewArrival, setIsNewArrival] = useState(true);
   const [isOnSale, setIsOnSale] = useState(false);
+  const [willRestock, setWillRestock] = useState(false);
   const [existingCustomTags, setExistingCustomTags] = useState<string[]>([]);
 
   // Size Chart Configuration
@@ -119,9 +120,13 @@ export default function AdminEditProductPage({ params }: EditProductPageProps) {
         setIsFeatured(Boolean(p.is_featured));
         setIsNewArrival(Boolean(p.is_new_arrival));
         setIsOnSale(Boolean(p.is_on_sale));
+        setWillRestock(isProductRestockingSoon(p));
         setExistingCustomTags(
           (p.tags || []).filter(
-            (t: string) => !t.startsWith('badge_data:') && !t.startsWith('badge_id:')
+            (t: string) =>
+              !t.startsWith('badge_data:') &&
+              !t.startsWith('badge_id:') &&
+              t !== RESTOCKING_SOON_TAG
           )
         );
         if (p.size_chart) {
@@ -489,9 +494,12 @@ export default function AdminEditProductPage({ params }: EditProductPageProps) {
       );
 
       const selectedBadgeObj = availableBadges.find((b) => b.id === selectedBadgeId);
-      const tagsList = selectedBadgeObj
-        ? [...existingCustomTags, `badge_data:${JSON.stringify(selectedBadgeObj)}`, `badge_id:${selectedBadgeObj.id}`]
+      const baseTags = willRestock
+        ? [...existingCustomTags, RESTOCKING_SOON_TAG]
         : existingCustomTags;
+      const tagsList = selectedBadgeObj
+        ? [...baseTags, `badge_data:${JSON.stringify(selectedBadgeObj)}`, `badge_id:${selectedBadgeObj.id}`]
+        : baseTags;
 
       // 1. Update product table
       const updatePayload: any = {
@@ -1366,6 +1374,33 @@ export default function AdminEditProductPage({ params }: EditProductPageProps) {
                   />
                   <span>Mark as Sale / Promo Item</span>
                 </label>
+
+                <div
+                  className={`mt-1 rounded-lg p-3 border transition-colors ${
+                    totalStock <= 0
+                      ? 'bg-[#FAF6F0] border-[#D8C5B0]'
+                      : 'bg-[#FAF8F5]/60 border-[#EFEAE2]'
+                  }`}
+                >
+                  <label className="flex items-start gap-2.5 cursor-pointer text-sm text-[#2C241E]">
+                    <input
+                      type="checkbox"
+                      className="w-4 h-4 mt-0.5 accent-[#7B5B3A] rounded cursor-pointer shrink-0"
+                      checked={willRestock}
+                      onChange={(e) => setWillRestock(e.target.checked)}
+                    />
+                    <div>
+                      <span className="font-semibold block leading-snug">
+                        This item will restock
+                      </span>
+                      <span className="text-[11px] text-[#7A6F66] block mt-0.5">
+                        When out of stock (0 units), displays{' '}
+                        <strong className="text-[#2C241E]">&ldquo;Restocking Soon&rdquo;</strong>{' '}
+                        in the center of the product card.
+                      </span>
+                    </div>
+                  </label>
+                </div>
               </div>
 
               <button

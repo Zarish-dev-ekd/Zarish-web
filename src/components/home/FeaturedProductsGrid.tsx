@@ -3,7 +3,7 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import Link from 'next/link';
 import type { Product } from '@/lib/types';
-import { formatPrice, optimizeCloudinaryUrl } from '@/lib/utils';
+import { formatPrice, optimizeCloudinaryUrl, isProductRestockingSoon } from '@/lib/utils';
 import WishlistButton from '@/components/product/WishlistButton';
 import Badge from '@/components/product/Badge';
 import { getProductBadge } from '@/lib/badges';
@@ -44,6 +44,7 @@ function GridProductCard({
 
   const totalStock = getTotalStock(product);
   const isOutOfStock = totalStock <= 0;
+  const isRestockingSoon = isOutOfStock && isProductRestockingSoon(product);
   const isLowStock =
     !isOutOfStock &&
     config.enable_low_stock_badge &&
@@ -109,12 +110,24 @@ function GridProductCard({
             ) : null}
           </div>
 
-          {/* Out-of-stock overlay */}
+          {/* Out-of-stock / Restocking Soon Center Overlay */}
           {isOutOfStock && (
-            <div className="absolute inset-0 bg-white/50 backdrop-blur-[1px] flex items-center justify-center">
-              <span className="text-[11px] font-bold tracking-[0.15em] uppercase text-[#8C7B6B]">
-                Sold Out
-              </span>
+            <div
+              className={`absolute inset-0 flex items-center justify-center z-10 pointer-events-none px-3 ${
+                isRestockingSoon
+                  ? 'bg-[#2C1D13]/25 backdrop-blur-[1.5px]'
+                  : 'bg-white/50 backdrop-blur-[1px]'
+              }`}
+            >
+              {isRestockingSoon ? (
+                <span className="bg-white/95 text-[#2C1D13] border border-[#E2D5C7] px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-full text-[9.5px] sm:text-[11px] font-bold tracking-[0.16em] uppercase shadow-[0_4px_16px_rgba(44,29,19,0.18)] text-center">
+                  Restocking Soon
+                </span>
+              ) : (
+                <span className="text-[11px] font-bold tracking-[0.15em] uppercase text-[#8C7B6B]">
+                  Sold Out
+                </span>
+              )}
             </div>
           )}
         </div>

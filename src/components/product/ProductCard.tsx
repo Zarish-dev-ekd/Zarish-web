@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import type { Product } from '@/lib/types';
-import { formatPrice, optimizeCloudinaryUrl } from '@/lib/utils';
+import { formatPrice, optimizeCloudinaryUrl, isProductRestockingSoon } from '@/lib/utils';
 import WishlistButton from './WishlistButton';
 import Badge from './Badge';
 import { getProductBadge } from '@/lib/badges';
@@ -23,6 +23,7 @@ export default function ProductCard({ product }: ProductCardProps) {
       ? product.variants.reduce((sum, v) => sum + (v.stock_quantity ?? 0), 0)
       : (product.stock_quantity ?? 0);
   const isOutOfStock = totalStock <= 0;
+  const isRestockingSoon = isOutOfStock && isProductRestockingSoon(product);
   const isLowStock = !isOutOfStock && config.enable_low_stock_badge && totalStock <= (config.low_stock_threshold || 3);
   const isShowInStock = !isOutOfStock && !isLowStock && config.show_in_stock_badge;
 
@@ -60,6 +61,15 @@ export default function ProductCard({ product }: ProductCardProps) {
           <div className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 z-10">
             <WishlistButton product={product} />
           </div>
+
+          {/* Center Overlay: Restocking Soon (when out of stock & marked will restock) */}
+          {isRestockingSoon && (
+            <div className="absolute inset-0 bg-[#2C1D13]/25 backdrop-blur-[1.5px] flex items-center justify-center z-10 pointer-events-none px-3">
+              <span className="bg-white/95 text-[#2C1D13] border border-[#E2D5C7] px-3.5 py-2 rounded-full text-[10px] sm:text-[11px] font-bold tracking-[0.16em] uppercase shadow-[0_4px_16px_rgba(44,29,19,0.18)] text-center">
+                Restocking Soon
+              </span>
+            </div>
+          )}
 
           {/* Bottom-Right: Stock / Sold Out Badge */}
           <div className="absolute bottom-2.5 right-2.5 z-10 pointer-events-none">

@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
-import { formatPrice } from '@/lib/utils';
+import { formatPrice, RESTOCKING_SOON_TAG, isProductRestockingSoon } from '@/lib/utils';
 import type { Product } from '@/lib/types';
 
 export default function AdminProductsPage() {
@@ -12,6 +12,7 @@ export default function AdminProductsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [togglingRestockId, setTogglingRestockId] = useState<string | null>(null);
 
   const supabase = createClient();
 
@@ -23,7 +24,8 @@ export default function AdminProductsPage() {
         .select(`
           *,
           category:categories(*),
-          images:product_images(*)
+          images:product_images(*),
+          variants:product_variants(stock_quantity)
         `)
         .order('created_at', { ascending: false });
 
@@ -40,6 +42,38 @@ export default function AdminProductsPage() {
   useEffect(() => {
     fetchProducts();
   }, []);
+
+  const handleToggleRestockingSoon = async (product: Product) => {
+    try {
+      setTogglingRestockId(product.id);
+      setError(null);
+      const currentTags = Array.isArray(product.tags) ? product.tags : [];
+      const currentlyRestocking = currentTags.includes(RESTOCKING_SOON_TAG);
+      const nextTags = currentlyRestocking
+        ? currentTags.filter((t) => t !== RESTOCKING_SOON_TAG)
+        : [...currentTags, RESTOCKING_SOON_TAG];
+
+      const { error: updateErr } = await supabase
+        .from('products')
+        .update({ tags: nextTags, updated_at: new Date().toISOString() })
+        .eq('id', product.id);
+
+      if (updateErr) throw updateErr;
+
+      setProducts((prev) =>
+        prev.map((item) => (item.id === product.id ? { ...item, tags: nextTags } : item))
+      );
+      setSuccess(
+        currentlyRestocking
+          ? `Removed "Restocking Soon" from ${product.name}`
+          : `"${product.name}" marked as Restocking Soon`
+      );
+    } catch (err: any) {
+      setError(err?.message || 'Failed to update restock status');
+    } finally {
+      setTogglingRestockId(null);
+    }
+  };
 
   const handleDelete = async (id: string) => {
     if (!confirm('Are you sure you want to delete this product?')) return;
@@ -225,9 +259,35 @@ export default function AdminProductsPage() {
                         )}
                       </td>
                       <td className="px-4 py-3.5 border-b border-[#E8E0D5] align-middle">
-                        <span className={`font-semibold ${p.stock_quantity > 0 ? 'text-[#2E7D32]' : 'text-[#D32F2F]'}`}>
-                          {p.stock_quantity > 0 ? `${p.stock_quantity} in stock` : 'Sold out'}
-                        </span>
+                        {(() => {
+                          const totalStock =
+                            p.variants && p.variants.length > 0
+                              ? p.variants.reduce((sum, v) => sum + (v.stock_quantity ?? 0), 0)
+                              : (p.stock_quantity ?? 0);
+                          const isRestocking = isProductRestockingSoon(p);
+
+                          return (
+                            <div className="flex flex-col gap-1.5">
+                              <span className={`font-semibold ${totalStock > 0 ? 'text-[#2E7D32]' : 'text-[#D32F2F]'}`}>
+                                {totalStock > 0 ? `${totalStock} in stock` : 'Sold out'}
+                              </span>
+                              {totalStock <= 0 && (
+                                <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-[#5C4A3C] select-none">
+                                  <input
+                                    type="checkbox"
+                                    checked={isRestocking}
+                                    disabled={togglingRestockId === p.id}
+                                    onChange={() => handleToggleRestockingSoon(p)}
+                                    className="w-3.5 h-3.5 accent-[#7B5B3A] rounded cursor-pointer"
+                                  />
+                                  <span className={isRestocking ? 'font-bold text-[#7B5B3A]' : ''}>
+                                    Will Restock
+                                  </span>
+                                </label>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="px-4 py-3.5 border-b border-[#E8E0D5] align-middle">
                         <div className="flex flex-wrap gap-1">

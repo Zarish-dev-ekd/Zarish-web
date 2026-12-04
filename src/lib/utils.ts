@@ -235,3 +235,15 @@ export function sortSizesByApparelOrder<T extends { name: string; display_order?
   });
 }
 
+export const RESTOCKING_SOON_TAG = 'restocking_soon';
+
+/**
+ * Checks whether an admin marked a product as "This item will restock".
+ */
+export function isProductRestockingSoon(
+  product: { tags?: string[] | null } | null | undefined
+): boolean {
+  if (!product?.tags || !Array.isArray(product.tags)) return false;
+  return product.tags.includes(RESTOCKING_SOON_TAG);
+}
+
