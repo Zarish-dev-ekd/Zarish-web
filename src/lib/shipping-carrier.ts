@@ -1,10 +1,11 @@
 import type { ShippingAddress } from '@/lib/types';
 
 export type ShippingCarrier = 'india-post' | 'dtdc' | 'unknown';
+export type IndiaPostServiceType = 'SP' | 'BP';
 
-type ShippingAddressValue = Partial<ShippingAddress> | string | null | undefined;
+export type ShippingAddressValue = Partial<ShippingAddress> | string | null | undefined;
 
-function parseShippingAddress(value: ShippingAddressValue): Partial<ShippingAddress> {
+export function parseShippingAddress(value: ShippingAddressValue): Partial<ShippingAddress> {
   if (!value) return {};
 
   if (typeof value === 'string') {
@@ -51,4 +52,76 @@ export function isIndiaPostShipping(value: ShippingAddressValue): boolean {
 
 export function isDtdcShipping(value: ShippingAddressValue): boolean {
   return getShippingCarrier(value) === 'dtdc';
+}
+
+/**
+ * Resolves whether an India Post shipment is EMS Speed Post ('SP') or Business Parcel ('BP').
+ * Trusts explicit checkout method/title before checking barcode prefixes so unbooked
+ * placeholder codes or sandbox barcodes never turn a Normal Parcel order into Speed Post.
+ */
+export function getIndiaPostServiceType(
+  value: ShippingAddressValue,
+  trackingNumber?: string | null
+): IndiaPostServiceType {
+  const address = parseShippingAddress(value);
+  const methodText = `${address.deliveryMethod || ''} ${address.deliveryMethodTitle || ''}`
+    .trim()
+    .toLowerCase();
+
+  if (methodText.includes('speed') || methodText.includes('ems')) {
+    return 'SP';
+  }
+
+  if (
+    methodText.includes('india_post') ||
+    methodText.includes('india post') ||
+    methodText.includes('parcel') ||
+    methodText.includes('standard') ||
+    methodText.includes('normal')
+  ) {
+    return 'BP';
+  }
+
+  // Fallback for legacy orders without saved checkout deliveryMethod metadata
+  const code = (trackingNumber || '').trim().toUpperCase();
+  if (code.startsWith('SP') || code.startsWith('ET')) {
+    return 'SP';
+  }
+  if (code.startsWith('BP') || code.startsWith('CB') || code.startsWith('CP')) {
+    return 'BP';
+  }
+
+  const state = (address.state || '').trim().toLowerCase();
+  return state && state !== 'kerala' ? 'SP' : 'BP';
+}
+
+/**
+ * Computes consistent label metadata (barcode, service badge, parsed address)
+ * shared by both single-order and bulk India Post label print pages.
+ */
+export function resolveIndiaPostLabelMeta(params: {
+  address: ShippingAddressValue;
+  orderNumber?: string | null;
+  trackingNumber?: string | null;
+}): {
+  addr: ShippingAddress;
+  serviceType: IndiaPostServiceType;
+  isSpeedPost: boolean;
+  serviceLabel: 'SPEED POST' | 'BUSINESS PARCEL';
+  trackingBarcode: string;
+} {
+  const addr = parseShippingAddress(params.address) as ShippingAddress;
+  const serviceType = getIndiaPostServiceType(addr, params.trackingNumber);
+  const isSpeedPost = serviceType === 'SP';
+  const cleanNum = (params.orderNumber || '').replace(/[^0-9]/g, '').padStart(8, '0').slice(-8);
+  const trimmedTracking = (params.trackingNumber || '').trim();
+  const trackingBarcode = trimmedTracking || `${serviceType}${cleanNum}IN`;
+
+  return {
+    addr,
+    serviceType,
+    isSpeedPost,
+    serviceLabel: isSpeedPost ? 'SPEED POST' : 'BUSINESS PARCEL',
+    trackingBarcode,
+  };
 }

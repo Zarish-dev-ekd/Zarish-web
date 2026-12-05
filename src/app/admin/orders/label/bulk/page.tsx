@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { createAdminClient } from '@/utils/supabase/admin';
-import type { Order, ShippingAddress } from '@/lib/types';
+import type { Order } from '@/lib/types';
 import { STORE_SENDER_CONFIG } from '@/lib/indiapost';
-import { isIndiaPostShipping } from '@/lib/shipping-carrier';
+import { isIndiaPostShipping, resolveIndiaPostLabelMeta } from '@/lib/shipping-carrier';
 import { sortOrdersForPrint } from '@/lib/order-print-sort';
 import BulkLabelPrintClient, { BulkLabelItem } from './BulkLabelPrintClient';
 
@@ -60,29 +60,11 @@ export default async function BulkIndiaPostLabelPage({ searchParams }: BulkLabel
   }
 
   const items: BulkLabelItem[] = indiaPostOrders.map((order) => {
-    const rawAddress: any = order.shipping_address || {};
-    const addr: ShippingAddress =
-      typeof rawAddress === 'string'
-        ? (() => {
-            try {
-              return JSON.parse(rawAddress);
-            } catch {
-              return {};
-            }
-          })()
-        : rawAddress;
-
-    const cleanNum = (order.order_number || '').replace(/[^0-9]/g, '').padStart(8, '0').slice(-8);
-    const trackingBarcode =
-      order.tracking_number ||
-      'SP' + cleanNum + 'IN';
-
-    const isSpeedPost =
-      (addr.deliveryMethod || '').toLowerCase().includes('speed') ||
-      trackingBarcode.startsWith('SP') ||
-      trackingBarcode.startsWith('ET');
-
-    const serviceLabel = isSpeedPost ? 'SPEED POST' : 'BUSINESS PARCEL';
+    const { addr, isSpeedPost, serviceLabel, trackingBarcode } = resolveIndiaPostLabelMeta({
+      address: order.shipping_address,
+      orderNumber: order.order_number,
+      trackingNumber: order.tracking_number,
+    });
     const customerName = addr.fullName || order.customer_name || 'Customer';
     const customerPhone = addr.phone || order.customer_phone || '';
     const bookingDate = new Date(order.created_at).toLocaleDateString('en-GB');

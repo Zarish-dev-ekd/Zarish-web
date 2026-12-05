@@ -10,7 +10,11 @@
  */
 
 import type { Order, ShippingAddress } from './types';
-import { isIndiaPostShipping } from './shipping-carrier';
+import {
+  getIndiaPostServiceType,
+  isIndiaPostShipping,
+  parseShippingAddress,
+} from './shipping-carrier';
 
 // Environment & Configuration Defaults
 const INDIAPOST_ENV = process.env.INDIAPOST_ENV || 'production'; // 'sandbox' | 'production'
@@ -210,22 +214,11 @@ export async function createIndiaPostShippingLabel(
 
   const token = await getIndiaPostAccessToken();
 
-  const rawAddress: any = order.shipping_address || {};
-  const addr: ShippingAddress =
-    typeof rawAddress === 'string'
-      ? (() => {
-        try {
-          return JSON.parse(rawAddress);
-        } catch {
-          return {};
-        }
-      })()
-      : rawAddress;
+  const addr = parseShippingAddress(order.shipping_address) as ShippingAddress;
 
   // Determine service type based on selected delivery method if not specified
-  const normMethod = (addr.deliveryMethod || '').toLowerCase();
   const serviceType: 'SP' | 'BP' =
-    params.serviceType || (normMethod.includes('speed') || normMethod.includes('ems') ? 'SP' : 'BP');
+    params.serviceType || getIndiaPostServiceType(addr, order.tracking_number);
 
   const sender = { ...STORE_SENDER_CONFIG, ...(senderOverride || {}) };
 
@@ -239,7 +232,7 @@ export async function createIndiaPostShippingLabel(
     params.barcodeNo ||
     (!params.forceNew && isExistingValidBarcode ? order.tracking_number : null) ||
     (INDIAPOST_ENV === 'sandbox'
-      ? `ET2143${sandboxAwbCounter++}XIN`
+      ? `${serviceType === 'BP' ? 'BP' : 'ET'}2143${sandboxAwbCounter++}XIN`
       : generateIndiaPostBarcode(serviceType));
 
   const cleanPhone = (addr.phone || order.customer_phone || '9999999999').replace(/[^0-9]/g, '').slice(-10);
