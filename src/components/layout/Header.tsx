@@ -18,7 +18,6 @@ const FALLBACK_NAV_ITEMS: NavigationItem[] = [
   { id: 'nav-1', label: 'New Arrivals', href: '/collections/new-arrivals', display_order: 2, is_active: true, parent_id: null, open_in_new_tab: false, icon: null, created_at: '', updated_at: '' },
   { id: 'nav-2', label: 'Collections', href: '/collections', display_order: 3, is_active: true, parent_id: null, open_in_new_tab: false, icon: null, created_at: '', updated_at: '' },
   { id: 'nav-3', label: 'Shop by Size', href: '/shop-by-size', display_order: 4, is_active: true, parent_id: null, open_in_new_tab: false, icon: null, created_at: '', updated_at: '' },
-  { id: 'nav-5', label: 'About Us', href: '/about', display_order: 5, is_active: true, parent_id: null, open_in_new_tab: false, icon: null, created_at: '', updated_at: '' },
 ];
 
 interface HeaderProps {
@@ -123,7 +122,12 @@ export default function Header({ navigationItems = [], cartItemCount = 0 }: Head
     }
   }, [navigationItems, supabase]);
 
-  const activeNavItems = navItems.filter((n) => n.is_active);
+  const activeNavItems = navItems.filter((n) => {
+    if (!n.is_active) return false;
+    const href = (n.href || '').trim().toLowerCase();
+    const label = (n.label || '').trim().toLowerCase();
+    return href !== '/about' && label !== 'about us';
+  });
 
   return (
     <>

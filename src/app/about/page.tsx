@@ -53,22 +53,6 @@ export default async function AboutPage() {
       <Header navigationItems={navigationItems} cartItemCount={0} />
 
       <main className="w-full max-w-[1280px] mx-auto px-4 md:px-8 pt-12 pb-24">
-        {/* Story Hero */}
-        <div className="max-w-[800px] mx-auto mb-16 text-center">
-          <span className="text-[11px] tracking-[0.2em] uppercase text-[#7B5B3A] font-semibold">
-            OUR ESSENCE
-          </span>
-          <h1 className="font-display my-4 text-3xl sm:text-4xl lg:text-[38px] font-bold text-[#2C1D13]">
-            Beauty in Modesty
-          </h1>
-          <p className="text-xs sm:text-sm text-[#5C4A3E]">
-            Modesty is not about hiding; it is about revealing your inherent grace with confidence, dignity, and effortless luxury.
-          </p>
-          <p className="mt-3 text-xs font-semibold text-[#7B5B3A]">
-            Nehala Mufeed, Founder & Creative Director
-          </p>
-        </div>
-
         {/* Founder Letter & Brand Card Block (matching reference) */}
         {brandStory?.is_active !== false && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-10 lg:gap-16 items-center mb-24">
@@ -89,9 +73,9 @@ export default async function AboutPage() {
               <span className="text-[11px] tracking-[0.22em] uppercase text-[#7B5B3A] font-semibold block mb-3">
                 {brandStory?.eyebrow || 'A NOTE FROM OUR FOUNDER'}
               </span>
-              <h2 className="font-display text-2xl sm:text-3xl lg:text-[34px] font-bold text-[#2C1D13] tracking-tight mb-5">
+              <h1 className="font-display text-2xl sm:text-3xl lg:text-[34px] font-bold text-[#2C1D13] tracking-tight mb-5">
                 {brandStory?.heading || brandStory?.title || 'Dear Zarish Family,'}
-              </h2>
+              </h1>
 
               <div className="space-y-4 text-xs sm:text-[14px] lg:text-[15px] leading-relaxed sm:leading-[1.8] text-[#5C4A3E]">
                 {(brandStory?.paragraphs && brandStory.paragraphs.length > 0
@@ -136,35 +120,6 @@ export default async function AboutPage() {
             </div>
           </div>
         )}
-
-        {/* Brand Narrative Block */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-10 lg:gap-12 items-center mb-20 pt-8 border-t border-[#EBDCD0]">
-          <div className="relative w-full h-[320px] sm:h-[360px] md:h-[380px] rounded-2xl overflow-hidden border border-[#EBDCD0]">
-            <Image
-              src="/zarish.png"
-              alt="ZARISH by Nehala Mufeed"
-              fill
-              sizes="(max-width: 768px) 100vw, 50vw"
-              className="object-cover"
-            />
-          </div>
-
-          <div>
-            <h2 className="font-display text-xl sm:text-2xl font-bold text-[#2C1D13] mb-3">
-              Designed with Purpose
-            </h2>
-            <p className="text-xs sm:text-sm text-[#8C7B6B] leading-relaxed mb-3">
-              Born from a passion for timeless modest aesthetics, <strong className="text-[#2C1D13]">ZARISH</strong> bridges traditional grace and modern minimalism. We believe that what you wear should make you feel effortlessly poised, comfortable, and true to your values.
-            </p>
-            <p className="text-xs sm:text-sm text-[#8C7B6B] leading-relaxed mb-5">
-              Every collection is thoughtfully curated — from the selection of breathable Korean and Arabian nida fabrics to delicate cuff embroidery, precision seam lines, and flattering drape silhouettes that move with you throughout your day.
-            </p>
-
-            <Link href="/collections" className="inline-flex items-center justify-center font-medium tracking-wide uppercase rounded-full transition-all whitespace-nowrap cursor-pointer text-xs sm:text-sm px-6 py-2.5 sm:px-7 sm:py-3 bg-[#3D2B1F] text-white hover:bg-[#7B5B3A] hover:-translate-y-0.5 hover:shadow-md">
-              Explore Our Collections
-            </Link>
-          </div>
-        </div>
 
         {/* 3 Pillars */}
         <div className="border-t border-[#E2D5C7] pt-16">
