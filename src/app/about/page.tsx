@@ -12,8 +12,7 @@ import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 import LeaveCommentForm from '@/components/home/LeaveCommentForm';
 
-export const revalidate = 0;
-export const dynamic = 'force-dynamic';
+export const revalidate = 300;
 
 export const metadata: Metadata = {
   title: 'About Nehala Mufeed & ZARISH | Brand Story & Philosophy',

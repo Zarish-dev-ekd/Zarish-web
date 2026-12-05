@@ -10,7 +10,11 @@ export async function GET(request: Request) {
     const limit = Math.max(1, Math.min(50, parseInt(searchParams.get('limit') || '10', 10)));
 
     const result = await getProductsPaginated(offset, limit);
-    return NextResponse.json(result);
+    return NextResponse.json(result, {
+      headers: {
+        'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
+      },
+    });
   } catch (err: any) {
     console.error('Failed to fetch paginated products:', err);
     return NextResponse.json(

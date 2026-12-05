@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import {
   getFilteredProducts,
@@ -11,8 +12,7 @@ import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 import ShopBySizeClient from './ShopBySizeClient';
 
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
+export const revalidate = 60;
 
 export const metadata: Metadata = {
   title: 'Shop by Size | ZARISH by Nehala Mufeed',
@@ -29,16 +29,7 @@ export const metadata: Metadata = {
   },
 };
 
-interface ShopBySizePageProps {
-  searchParams: Promise<{
-    size?: string;
-  }>;
-}
-
-export default async function ShopBySizePage({ searchParams }: ShopBySizePageProps) {
-  const resolvedParams = await searchParams;
-  const initialSize = resolvedParams.size || '';
-
+export default async function ShopBySizePage() {
   const [products, sizes, settings, announcements, navigationItems] = await Promise.all([
     getFilteredProducts(),
     getSizes(),
@@ -53,12 +44,13 @@ export default async function ShopBySizePage({ searchParams }: ShopBySizePagePro
       <Header navigationItems={navigationItems} cartItemCount={0} />
 
       <main className="w-full max-w-[1280px] mx-auto px-4 md:px-8 pt-10 pb-20">
-        <ShopBySizeClient
-          products={products}
-          sizes={sizes}
-          initialSize={initialSize}
-          settings={settings}
-        />
+        <Suspense fallback={null}>
+          <ShopBySizeClient
+            products={products}
+            sizes={sizes}
+            settings={settings}
+          />
+        </Suspense>
       </main>
 
       <Footer

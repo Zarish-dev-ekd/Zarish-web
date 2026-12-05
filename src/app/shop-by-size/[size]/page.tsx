@@ -12,6 +12,8 @@ import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 import ProductCard from '@/components/product/ProductCard';
 
+export const revalidate = 60;
+
 interface ShopBySizePageProps {
   params: Promise<{ size: string }>;
 }

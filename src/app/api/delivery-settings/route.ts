@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/utils/supabase/admin';
 import { createClient } from '@/utils/supabase/server';
+import { createPublicClient } from '@/utils/supabase/public';
 import { revalidatePath } from 'next/cache';
 import { DEFAULT_DELIVERY_CONFIG, type DeliveryConfig } from '@/lib/delivery';
 import { isAdminUser } from '@/lib/auth';
 
 export async function GET() {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data } = await supabase
       .from('store_policies')
       .select('content')
@@ -22,12 +23,19 @@ export async function GET() {
       }
     }
 
-    return NextResponse.json({
-      success: true,
-      config,
-      kerala: config.kerala,
-      otherStates: config.otherStates,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        config,
+        kerala: config.kerala,
+        otherStates: config.otherStates,
+      },
+      {
+        headers: {
+          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+        },
+      }
+    );
   } catch (err: any) {
     return NextResponse.json({
       success: true,

@@ -2,6 +2,8 @@ import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { getCategoryBySlug } from '@/lib/supabase';
 
+export const revalidate = 60;
+
 interface CategoryPageProps {
   params: Promise<{ slug: string }>;
 }

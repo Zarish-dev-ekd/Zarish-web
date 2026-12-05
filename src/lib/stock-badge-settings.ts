@@ -15,9 +15,12 @@ export const DEFAULT_STOCK_BADGE_CONFIG: StockBadgeConfig = {
 };
 
 const LOCAL_STORAGE_KEY = 'zarish_stock_badge_config_v1';
+const FETCHED_AT_STORAGE_KEY = 'zarish_stock_badge_fetched_at_v1';
 const UPDATE_EVENT_NAME = 'zarish_stock_badge_updated';
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 let cachedConfig: StockBadgeConfig | null = null;
+let lastFetchedAt = 0;
 let activeFetchPromise: Promise<StockBadgeConfig> | null = null;
 
 export function getLocalStockBadgeConfig(): StockBadgeConfig {
@@ -42,19 +45,39 @@ export function getLocalStockBadgeConfig(): StockBadgeConfig {
 
 export function saveLocalStockBadgeConfig(config: StockBadgeConfig) {
   cachedConfig = config;
+  lastFetchedAt = Date.now();
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(config));
+    localStorage.setItem(FETCHED_AT_STORAGE_KEY, String(lastFetchedAt));
     window.dispatchEvent(new CustomEvent(UPDATE_EVENT_NAME, { detail: config }));
   } catch {
     // Ignore
   }
 }
 
-export function fetchStockBadgeConfig(): Promise<StockBadgeConfig> {
+export function fetchStockBadgeConfig(force = false): Promise<StockBadgeConfig> {
+  if (!force) {
+    const now = Date.now();
+    if (lastFetchedAt > 0 && now - lastFetchedAt < CACHE_TTL_MS && cachedConfig) {
+      return Promise.resolve(cachedConfig);
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        const storedTs = Number(localStorage.getItem(FETCHED_AT_STORAGE_KEY) || 0);
+        if (storedTs > 0 && now - storedTs < CACHE_TTL_MS) {
+          lastFetchedAt = storedTs;
+          return Promise.resolve(getLocalStockBadgeConfig());
+        }
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
   if (activeFetchPromise) return activeFetchPromise;
 
-  activeFetchPromise = fetch('/api/stock-badge-settings', { cache: 'no-store' })
+  activeFetchPromise = fetch('/api/stock-badge-settings')
     .then((res) => res.json())
     .then((data) => {
       if (data?.config) {

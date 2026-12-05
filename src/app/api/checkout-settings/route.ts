@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/utils/supabase/admin';
 import { createClient } from '@/utils/supabase/server';
+import { createPublicClient } from '@/utils/supabase/public';
 import { revalidatePath } from 'next/cache';
 import { isAdminUser } from '@/lib/auth';
 import fs from 'fs';
@@ -37,9 +38,13 @@ function saveLocalConfig(config: { enable_coupons: boolean }) {
   }
 }
 
+const PUBLIC_CACHE_HEADERS = {
+  'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+};
+
 export async function GET() {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data } = await supabase
       .from('store_policies')
       .select('content')
@@ -49,18 +54,24 @@ export async function GET() {
     if (data?.content) {
       const parsed = typeof data.content === 'string' ? JSON.parse(data.content) : data.content;
       if (typeof parsed?.enable_coupons === 'boolean') {
-        return NextResponse.json({
-          success: true,
-          enable_coupons: parsed.enable_coupons,
-        });
+        return NextResponse.json(
+          {
+            success: true,
+            enable_coupons: parsed.enable_coupons,
+          },
+          { headers: PUBLIC_CACHE_HEADERS }
+        );
       }
     }
 
     const local = getLocalConfig();
-    return NextResponse.json({
-      success: true,
-      enable_coupons: local.enable_coupons,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        enable_coupons: local.enable_coupons,
+      },
+      { headers: PUBLIC_CACHE_HEADERS }
+    );
   } catch (err: any) {
     const local = getLocalConfig();
     return NextResponse.json({

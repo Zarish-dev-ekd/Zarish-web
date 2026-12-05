@@ -14,6 +14,8 @@ import Footer from '@/components/layout/Footer';
 import ProductDetailView from '@/components/product/ProductDetailView';
 import ProductCard from '@/components/product/ProductCard';
 
+export const revalidate = 60;
+
 interface ProductPageProps {
   params: Promise<{ slug: string }>;
 }

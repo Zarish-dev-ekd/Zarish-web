@@ -4,7 +4,7 @@
    ============================================================ */
 
 import { cache } from 'react';
-import { createClient } from '@/utils/supabase/server';
+import { createPublicClient } from '@/utils/supabase/public';
 import { sortSizesByApparelOrder } from '@/lib/utils';
 import type {
   Announcement,
@@ -24,7 +24,7 @@ import path from 'path';
 
 export async function getSiteSettings(): Promise<SiteSettings | null> {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data, error } = await supabase
       .from('site_settings')
       .select('*')
@@ -61,7 +61,7 @@ export async function getSiteSettings(): Promise<SiteSettings | null> {
 
 export async function getAnnouncements(): Promise<Announcement[]> {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data, error } = await supabase
       .from('announcements')
       .select('*')
@@ -77,7 +77,7 @@ export async function getAnnouncements(): Promise<Announcement[]> {
 
 export async function getNavigationItems(): Promise<NavigationItem[]> {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data, error } = await supabase
       .from('navigation_items')
       .select('*')
@@ -93,7 +93,7 @@ export async function getNavigationItems(): Promise<NavigationItem[]> {
 
 export async function getActiveHeroSlides(): Promise<HeroSlide[]> {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data, error } = await supabase
       .from('hero_slides')
       .select('*')
@@ -118,7 +118,7 @@ export async function getActiveHeroSlide(): Promise<HeroSlide | null> {
 
 export async function getBenefits(): Promise<Benefit[]> {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data, error } = await supabase
       .from('benefits')
       .select('*')
@@ -134,7 +134,7 @@ export async function getBenefits(): Promise<Benefit[]> {
 
 export async function getCategories(): Promise<Category[]> {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data, error } = await supabase
       .from('categories')
       .select('*')
@@ -150,7 +150,7 @@ export async function getCategories(): Promise<Category[]> {
 
 export async function getCategoryBySlug(slug: string): Promise<Category | null> {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data, error } = await supabase
       .from('categories')
       .select('*')
@@ -166,7 +166,7 @@ export async function getCategoryBySlug(slug: string): Promise<Category | null> 
 
 export async function getSizes(): Promise<Size[]> {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data, error } = await supabase
       .from('sizes')
       .select('*')
@@ -182,7 +182,7 @@ export async function getSizes(): Promise<Size[]> {
 
 export async function getLatestProducts(limit = 8): Promise<Product[]> {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data, error } = await supabase
       .from('products')
       .select(`
@@ -205,7 +205,7 @@ export async function getLatestProducts(limit = 8): Promise<Product[]> {
 
 export async function getNewArrivalProducts(limit = 24): Promise<Product[]> {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data, error } = await supabase
       .from('products')
       .select(`
@@ -235,7 +235,7 @@ export async function getProductsPaginated(
   limit = 10
 ): Promise<{ products: Product[]; total: number; hasMore: boolean }> {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data, count, error } = await supabase
       .from('products')
       .select(
@@ -270,7 +270,7 @@ export async function getProductsPaginated(
 
 export const getProductBySlug = cache(async (slug: string): Promise<Product | null> => {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data, error } = await supabase
       .from('products')
       .select(`
@@ -297,7 +297,7 @@ export async function getRelatedProducts(
   limit = 4
 ): Promise<Product[]> {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     let query = supabase
       .from('products')
       .select(`
@@ -332,7 +332,7 @@ export async function getFilteredProducts(options?: {
   searchQuery?: string;
 }): Promise<Product[]> {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     let query = supabase
       .from('products')
       .select(`
@@ -418,7 +418,7 @@ export async function searchProducts(searchTerm: string): Promise<Product[]> {
   const trimmed = searchTerm.trim();
   if (!trimmed) return [];
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const term = `%${trimmed}%`;
     const { data, error } = await supabase
       .from('products')
@@ -459,7 +459,7 @@ export async function searchProducts(searchTerm: string): Promise<Product[]> {
 
 export async function getAllColors(): Promise<ProductColor[]> {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data } = await supabase
       .from('colors')
       .select('*')
@@ -476,7 +476,7 @@ export async function getAllColors(): Promise<ProductColor[]> {
 export async function getBrandStory(): Promise<BrandStoryData | null> {
   // 1. Try Supabase database first
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data, error } = await supabase
       .from('brand_story')
       .select('*')

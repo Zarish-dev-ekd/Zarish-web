@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { createClient } from '@/utils/supabase/server';
+import { createPublicClient } from '@/utils/supabase/public';
 import { createAdminClient } from '@/utils/supabase/admin';
 import { revalidatePath } from 'next/cache';
 
@@ -68,7 +68,7 @@ export function writeAllPoliciesToFile(data: Record<string, any>): void {
 export async function getPolicy(slug: string): Promise<any> {
   // 1. Try Supabase
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data, error } = await supabase
       .from('store_policies')
       .select('*')

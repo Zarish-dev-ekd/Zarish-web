@@ -1,17 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/utils/supabase/admin';
 import { createClient } from '@/utils/supabase/server';
+import { createPublicClient } from '@/utils/supabase/public';
 import { revalidatePath } from 'next/cache';
 import { isAdminUser } from '@/lib/auth';
 import { DEFAULT_STOCK_BADGE_CONFIG, type StockBadgeConfig } from '@/lib/stock-badge-settings';
 import fs from 'fs';
 import path from 'path';
 
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
-
-const NO_STORE_HEADERS = {
-  'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+const PUBLIC_CACHE_HEADERS = {
+  'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
 };
 
 const LOCAL_FILE = path.join(process.cwd(), 'src', 'data', 'stock-badge-settings.json');
@@ -49,7 +47,7 @@ function saveLocalConfigFile(config: StockBadgeConfig) {
 
 export async function GET() {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     
     // Check site_settings first
     const { data: siteData } = await supabase
@@ -68,7 +66,7 @@ export async function GET() {
             show_in_stock_badge: siteData.show_in_stock_badge ?? DEFAULT_STOCK_BADGE_CONFIG.show_in_stock_badge,
           },
         },
-        { headers: NO_STORE_HEADERS }
+        { headers: PUBLIC_CACHE_HEADERS }
       );
     }
 
@@ -90,7 +88,7 @@ export async function GET() {
             show_in_stock_badge: parsed.show_in_stock_badge ?? DEFAULT_STOCK_BADGE_CONFIG.show_in_stock_badge,
           },
         },
-        { headers: NO_STORE_HEADERS }
+        { headers: PUBLIC_CACHE_HEADERS }
       );
     }
 
@@ -100,7 +98,7 @@ export async function GET() {
         success: true,
         config: local,
       },
-      { headers: NO_STORE_HEADERS }
+      { headers: PUBLIC_CACHE_HEADERS }
     );
   } catch (err: any) {
     const local = getLocalConfigFile();
@@ -110,7 +108,7 @@ export async function GET() {
         config: local,
         warning: err?.message,
       },
-      { headers: NO_STORE_HEADERS }
+      { headers: PUBLIC_CACHE_HEADERS }
     );
   }
 }

@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/utils/supabase/admin';
-import { createClient } from '@/utils/supabase/server';
+import { createPublicClient } from '@/utils/supabase/public';
 import { revalidatePath } from 'next/cache';
 import { DEFAULT_SIZE_GUIDE_IMAGE } from '@/lib/sizeChart';
 
 export async function GET() {
   try {
-    const supabase = await createClient();
+    const supabase = createPublicClient();
     const { data } = await supabase
       .from('store_policies')
       .select('content')
@@ -16,11 +16,18 @@ export async function GET() {
     const imageUrl = data?.content?.image_url || DEFAULT_SIZE_GUIDE_IMAGE;
     const showOverlay = data?.content?.show_overlay ?? true;
 
-    return NextResponse.json({
-      success: true,
-      imageUrl,
-      showOverlay,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        imageUrl,
+        showOverlay,
+      },
+      {
+        headers: {
+          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+        },
+      }
+    );
   } catch (err: any) {
     return NextResponse.json({
       success: true,

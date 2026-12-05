@@ -11,6 +11,8 @@ import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 import { IconArrowRight } from '@/components/icons';
 
+export const revalidate = 60;
+
 export const metadata: Metadata = {
   title: 'Curated Modest Fashion Collections | ZARISH by Nehala Mufeed',
   description:

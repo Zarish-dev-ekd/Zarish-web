@@ -31,7 +31,8 @@ export default function ShopBySizeClient({
 
   // Active size slug from state (or synced with URL)
   const [selectedSize, setSelectedSize] = useState<string>(() => {
-    return initialSize ? initialSize.toLowerCase() : '';
+    const paramSize = searchParams.get('size');
+    return (paramSize || initialSize || '').toLowerCase();
   });
 
   const [sortOption, setSortOption] = useState<'newest' | 'price-low' | 'price-high'>('newest');
