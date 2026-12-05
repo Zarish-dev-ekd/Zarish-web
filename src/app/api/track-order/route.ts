@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/utils/supabase/admin';
+import { reconcilePendingOrderWithRazorpay } from '@/lib/orderFulfillment';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -35,10 +36,33 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    let resolvedOrder = order;
+    const isAlreadyPaid = String(order.payment_status || '').toLowerCase() === 'paid';
+    if (!isAlreadyPaid && order.razorpay_order_id) {
+      try {
+        const reconciled = await reconcilePendingOrderWithRazorpay({ orderId: order.id });
+        if (reconciled.paid) {
+          const { data: refreshed } = await supabase
+            .from('orders')
+            .select(`
+              *,
+              items:order_items(*)
+            `)
+            .eq('id', order.id)
+            .maybeSingle();
+          if (refreshed) {
+            resolvedOrder = refreshed;
+          }
+        }
+      } catch (recErr) {
+        console.warn('[Track Order] Auto-reconciliation skipped:', recErr);
+      }
+    }
+
     return NextResponse.json(
       {
         success: true,
-        order,
+        order: resolvedOrder,
       },
       {
         headers: {

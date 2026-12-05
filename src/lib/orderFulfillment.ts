@@ -1,6 +1,7 @@
 import { revalidatePath } from 'next/cache';
 import { createAdminClient } from '@/utils/supabase/admin';
 import { sendOrderConfirmationEmail, sendAdminNewOrderEmail } from '@/lib/email';
+import { fetchRazorpayOrderPayments, isRazorpayConfigured } from '@/lib/razorpay';
 
 export interface FulfillOrderParams {
   orderNumber?: string;
@@ -8,7 +9,23 @@ export interface FulfillOrderParams {
   razorpayPaymentId: string;
   razorpaySignature?: string;
   paymentAmountInPaise: number;
-  source: 'verify' | 'webhook';
+  source: 'verify' | 'webhook' | 'reconcile';
+}
+
+export interface ReconcileOrderResult {
+  paid: boolean;
+  status:
+    | 'already_paid'
+    | 'recovered'
+    | 'unpaid'
+    | 'failed_on_razorpay'
+    | 'not_found'
+    | 'no_razorpay_order'
+    | 'error';
+  orderNumber?: string;
+  paymentId?: string;
+  paymentStatus?: string;
+  error?: string;
 }
 
 export interface FulfillOrderResult {
@@ -102,8 +119,7 @@ export async function fulfillPaidOrder(params: FulfillOrderParams): Promise<Fulf
       .from('orders')
       .update(updatePayload)
       .eq('id', order.id)
-      .neq('payment_status', 'PAID')
-      .neq('payment_status', 'paid')
+      .or('payment_status.is.null,and(payment_status.neq.PAID,payment_status.neq.paid)')
       .select('id');
 
     if (updateErr) {
@@ -309,5 +325,125 @@ export async function fulfillPaidOrder(params: FulfillOrderParams): Promise<Fulf
   } catch (err: any) {
     console.error(`[Order Fulfillment - ${source}] Unexpected error:`, err);
     return { success: false, error: err?.message || 'Order fulfillment failed' };
+  }
+}
+
+/**
+ * Directly verifies a pending order against Razorpay's authoritative Orders/Payments API.
+ * If Razorpay shows a captured or authorized payment, idempotently fulfills the order
+ * (marks PAID, deducts stock, increments coupon usage, sends confirmation emails).
+ */
+export async function reconcilePendingOrderWithRazorpay(params: {
+  orderId?: string;
+  orderNumber?: string;
+  expectedRazorpayOrderId?: string;
+}): Promise<ReconcileOrderResult> {
+  if (!isRazorpayConfigured()) {
+    return { paid: false, status: 'error', error: 'Razorpay credentials are not configured.' };
+  }
+
+  try {
+    const supabase = createAdminClient();
+    let query = supabase
+      .from('orders')
+      .select('id, order_number, payment_status, razorpay_order_id, razorpay_payment_id, total_amount');
+
+    if (params.orderId) {
+      query = query.eq('id', params.orderId);
+    } else if (params.orderNumber) {
+      query = query.ilike('order_number', params.orderNumber.trim());
+    } else {
+      return { paid: false, status: 'not_found', error: 'Order identifier is required.' };
+    }
+
+    const { data: order, error: fetchErr } = await query.maybeSingle();
+    if (fetchErr || !order) {
+      return { paid: false, status: 'not_found', error: 'Order not found.' };
+    }
+
+    if (
+      params.expectedRazorpayOrderId &&
+      order.razorpay_order_id !== params.expectedRazorpayOrderId
+    ) {
+      return { paid: false, status: 'not_found', error: 'Order reference mismatch.' };
+    }
+
+    const isAlreadyPaid =
+      order.payment_status?.toUpperCase() === 'PAID' ||
+      order.payment_status?.toLowerCase() === 'paid';
+
+    if (isAlreadyPaid) {
+      return {
+        paid: true,
+        status: 'already_paid',
+        orderNumber: order.order_number,
+        paymentId: order.razorpay_payment_id || undefined,
+      };
+    }
+
+    if (!order.razorpay_order_id) {
+      return {
+        paid: false,
+        status: 'no_razorpay_order',
+        orderNumber: order.order_number,
+      };
+    }
+
+    const payments = await fetchRazorpayOrderPayments(order.razorpay_order_id);
+    const settledPayment =
+      payments.find((p) => p.status === 'captured') ||
+      payments.find((p) => p.status === 'authorized');
+
+    if (!settledPayment) {
+      const latestFailed = payments.find((p) => p.status === 'failed');
+      if (latestFailed) {
+        return {
+          paid: false,
+          status: 'failed_on_razorpay',
+          orderNumber: order.order_number,
+          paymentId: latestFailed.id,
+          paymentStatus: latestFailed.status,
+          error: latestFailed.error_description || latestFailed.error_code || 'Payment failed',
+        };
+      }
+      return {
+        paid: false,
+        status: 'unpaid',
+        orderNumber: order.order_number,
+      };
+    }
+
+    const fulfillRes = await fulfillPaidOrder({
+      orderNumber: order.order_number,
+      razorpayOrderId: order.razorpay_order_id,
+      razorpayPaymentId: settledPayment.id,
+      paymentAmountInPaise: settledPayment.amount,
+      source: 'reconcile',
+    });
+
+    if (!fulfillRes.success) {
+      return {
+        paid: false,
+        status: 'error',
+        orderNumber: order.order_number,
+        paymentId: settledPayment.id,
+        error: fulfillRes.error || 'Failed to fulfill reconciled order.',
+      };
+    }
+
+    return {
+      paid: true,
+      status: fulfillRes.alreadyPaid ? 'already_paid' : 'recovered',
+      orderNumber: order.order_number,
+      paymentId: settledPayment.id,
+      paymentStatus: settledPayment.status,
+    };
+  } catch (err: any) {
+    console.error('[Razorpay Reconcile] Unexpected error:', err);
+    return {
+      paid: false,
+      status: 'error',
+      error: err?.message || 'Failed to check payment status on Razorpay.',
+    };
   }
 }

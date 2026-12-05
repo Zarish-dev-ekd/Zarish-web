@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://zarish-web.vercel.app';
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://www.zarishbynehalamufeed.com').trim();
 const WHATSAPP_NUMBER = '919562292945';
 const WHATSAPP_URL = `https://wa.me/${WHATSAPP_NUMBER}`;
 

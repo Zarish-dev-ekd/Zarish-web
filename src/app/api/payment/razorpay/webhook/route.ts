@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import { verifyRazorpayWebhookSignature } from '@/lib/razorpay';
-import { fulfillPaidOrder } from '@/lib/orderFulfillment';
+import { fulfillPaidOrder, reconcilePendingOrderWithRazorpay } from '@/lib/orderFulfillment';
 import { createAdminClient } from '@/utils/supabase/admin';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export async function POST(request: Request) {
   try {
@@ -47,10 +50,38 @@ export async function POST(request: Request) {
 
         if (!result.success) {
           console.error(`[Razorpay Webhook] Failed to fulfill order for ${razorpayOrderId}:`, result.error);
+          const isPermanentMismatch =
+            result.error?.includes('Order not found') ||
+            result.error?.includes('does not match order total');
+          if (!isPermanentMismatch) {
+            // Return 500 on transient DB errors so Razorpay automatically retries delivery
+            return NextResponse.json(
+              { error: result.error || 'Transient fulfillment failure' },
+              { status: 500 }
+            );
+          }
         } else if (result.alreadyPaid) {
           console.info(`[Razorpay Webhook] Order for ${razorpayOrderId} already fulfilled. Idempotent skip.`);
         } else {
           console.info(`[Razorpay Webhook] Order #${result.orderNumber} successfully marked PAID via webhook.`);
+        }
+      } else if (razorpayOrderId) {
+        // Fallback when order.paid omits payment entity details: fetch authoritative payment from Razorpay API
+        const supabase = createAdminClient();
+        const { data: order } = await supabase
+          .from('orders')
+          .select('id')
+          .eq('razorpay_order_id', razorpayOrderId)
+          .maybeSingle();
+
+        if (order?.id) {
+          const rec = await reconcilePendingOrderWithRazorpay({ orderId: order.id });
+          if (rec.status === 'error') {
+            return NextResponse.json(
+              { error: rec.error || 'Webhook reconciliation failed' },
+              { status: 500 }
+            );
+          }
         }
       }
     } else if (eventType === 'payment.failed') {

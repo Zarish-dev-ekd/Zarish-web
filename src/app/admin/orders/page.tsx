@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
 import { formatPrice } from '@/lib/utils';
@@ -116,6 +116,9 @@ export default function AdminOrdersPage() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
   const [generatingLabelId, setGeneratingLabelId] = useState<string | null>(null);
+  const [syncingPayments, setSyncingPayments] = useState(false);
+  const [checkingOrderId, setCheckingOrderId] = useState<string | null>(null);
+  const hasAutoSyncedPaymentsRef = useRef(false);
   const [notificationToast, setNotificationToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   // Multi-Selection State for Bulk Status Updates & Printing
@@ -188,6 +191,107 @@ export default function AdminOrdersPage() {
       supabase.removeChannel(channel);
     };
   }, [supabase]);
+
+  const handleSyncRazorpayPayments = async (options?: { silent?: boolean; hoursBack?: number }) => {
+    const silent = Boolean(options?.silent);
+    try {
+      setSyncingPayments(true);
+      const res = await fetch('/api/admin/orders/sync-payments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hoursBack: options?.hoursBack ?? 168,
+          limit: 50,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        if (!silent) {
+          showToast(data?.error || 'Could not sync Razorpay payments', 'error');
+        }
+        return;
+      }
+
+      if (data.recoveredCount > 0) {
+        const orderList = (data.recoveredOrders || [])
+          .map((o: { orderNumber: string }) => o.orderNumber)
+          .slice(0, 4)
+          .join(', ');
+        showToast(
+          `✓ Recovered ${data.recoveredCount} paid Razorpay order(s): ${orderList}${
+            data.recoveredCount > 4 ? '…' : ''
+          }`
+        );
+        await fetchOrders();
+      } else if (!silent) {
+        showToast(
+          data.checked > 0
+            ? `Checked ${data.checked} pending order(s) on Razorpay — none were captured yet.`
+            : 'No pending Razorpay orders to check.'
+        );
+      }
+    } catch (err: any) {
+      if (!silent) {
+        showToast(`Sync error: ${err?.message || 'Could not reach Razorpay'}`, 'error');
+      }
+    } finally {
+      setSyncingPayments(false);
+    }
+  };
+
+  const handleVerifySinglePayment = async (order: Order) => {
+    try {
+      setCheckingOrderId(order.id);
+      const res = await fetch('/api/admin/orders/sync-payments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: order.id }),
+      });
+      const data = await res.json();
+      const result = data?.result;
+
+      if (!res.ok || !result) {
+        showToast(data?.error || 'Failed to verify payment with Razorpay', 'error');
+        return;
+      }
+
+      if (result.status === 'recovered' || result.status === 'already_paid') {
+        showToast(`✓ Order #${order.order_number} confirmed PAID on Razorpay! Stock & emails updated.`);
+        await fetchOrders();
+      } else if (result.status === 'failed_on_razorpay') {
+        showToast(
+          `Razorpay shows payment failed for #${order.order_number}${
+            result.error ? `: ${result.error}` : ''
+          }`,
+          'error'
+        );
+      } else if (result.status === 'unpaid') {
+        showToast(`Razorpay has no captured payment for #${order.order_number} yet.`, 'error');
+      } else {
+        showToast(result.error || `Could not confirm payment for #${order.order_number}`, 'error');
+      }
+    } catch (err: any) {
+      showToast(`Check failed: ${err?.message || 'Network error'}`, 'error');
+    } finally {
+      setCheckingOrderId(null);
+    }
+  };
+
+  // Run one silent auto-sync for recent pending Razorpay orders (last 48h) right after initial load
+  useEffect(() => {
+    if (loading || hasAutoSyncedPaymentsRef.current || orders.length === 0) return;
+    const cutoff = Date.now() - 48 * 60 * 60 * 1000;
+    const hasRecentPending = orders.some(
+      (o) =>
+        o.payment_status?.toLowerCase() !== 'paid' &&
+        Boolean(o.razorpay_order_id) &&
+        new Date(o.created_at).getTime() >= cutoff
+    );
+    hasAutoSyncedPaymentsRef.current = true;
+    if (hasRecentPending) {
+      handleSyncRazorpayPayments({ silent: true, hoursBack: 48 });
+    }
+  }, [loading, orders]);
 
   const handleSendShippingEmail = async (order: Order) => {
     try {
@@ -729,6 +833,9 @@ export default function AdminOrdersPage() {
     .reduce((acc, o) => acc + Number(o.total_amount), 0);
 
   const paidCount = orders.filter((o) => o.payment_status?.toLowerCase() === 'paid').length;
+  const pendingRazorpayCount = orders.filter(
+    (o) => o.payment_status?.toLowerCase() !== 'paid' && Boolean(o.razorpay_order_id)
+  ).length;
 
   return (
     <div>
@@ -742,13 +849,24 @@ export default function AdminOrdersPage() {
             Manage daily dispatches, shipping labels, and payment status.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={fetchOrders}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#E8E0D5] bg-white text-[#5C4A3C] hover:bg-[#FAF8F5] hover:text-[#2C241E] transition-colors cursor-pointer active:scale-95"
-        >
-          <span>↺ Refresh</span>
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            disabled={syncingPayments}
+            onClick={() => handleSyncRazorpayPayments({ silent: false, hoursBack: 168 })}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer active:scale-95 disabled:opacity-60"
+            title="Check pending Razorpay orders directly against Razorpay API and recover missed UPI payments"
+          >
+            <span>{syncingPayments ? '⏳ Syncing Razorpay…' : `🔄 Sync Razorpay${pendingRazorpayCount > 0 ? ` (${pendingRazorpayCount})` : ''}`}</span>
+          </button>
+          <button
+            type="button"
+            onClick={fetchOrders}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#E8E0D5] bg-white text-[#5C4A3C] hover:bg-[#FAF8F5] hover:text-[#2C241E] transition-colors cursor-pointer active:scale-95"
+          >
+            <span>↺ Refresh</span>
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -1109,7 +1227,7 @@ export default function AdminOrdersPage() {
                           <div className="text-[11px] text-[#7A6F66]">{dateStr}</div>
                         </div>
                       </div>
-                      <div className="text-right">
+                      <div className="text-right flex flex-col items-end">
                         <div className="font-bold text-sm text-[#2C241E]">
                           {formatPrice(order.total_amount)}
                         </div>
@@ -1120,6 +1238,17 @@ export default function AdminOrdersPage() {
                         >
                           {isPaid ? 'Paid' : 'Pending'}
                         </span>
+                        {!isPaid && order.razorpay_order_id && (
+                          <button
+                            type="button"
+                            disabled={checkingOrderId === order.id}
+                            onClick={() => handleVerifySinglePayment(order)}
+                            className="mt-1 px-2 py-0.5 text-[10px] font-semibold rounded border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 cursor-pointer disabled:opacity-50"
+                            title="Verify payment status directly on Razorpay"
+                          >
+                            {checkingOrderId === order.id ? 'Checking…' : '🔄 Check Paid'}
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -1511,13 +1640,26 @@ export default function AdminOrdersPage() {
 
                         {/* 5. Payment Status */}
                         <td className="px-4 py-3.5 border-b border-[#E8E0D5] align-middle">
-                          <span
-                            className={`inline-block px-2 py-0.5 text-[11px] font-semibold rounded uppercase ${
-                              isPaid ? 'bg-[#E8F5E9] text-[#2E7D32]' : 'bg-[#FFF3E0] text-[#E65100]'
-                            }`}
-                          >
-                            {isPaid ? 'Paid' : 'Pending'}
-                          </span>
+                          <div className="flex flex-col items-start gap-1">
+                            <span
+                              className={`inline-block px-2 py-0.5 text-[11px] font-semibold rounded uppercase ${
+                                isPaid ? 'bg-[#E8F5E9] text-[#2E7D32]' : 'bg-[#FFF3E0] text-[#E65100]'
+                              }`}
+                            >
+                              {isPaid ? 'Paid' : 'Pending'}
+                            </span>
+                            {!isPaid && order.razorpay_order_id && (
+                              <button
+                                type="button"
+                                disabled={checkingOrderId === order.id}
+                                onClick={() => handleVerifySinglePayment(order)}
+                                className="px-2 py-0.5 text-[10px] font-semibold rounded border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                title="Verify payment status directly on Razorpay"
+                              >
+                                {checkingOrderId === order.id ? 'Checking…' : '🔄 Check Paid'}
+                              </button>
+                            )}
+                          </div>
                         </td>
 
                         {/* 6. Order Status & Tracking */}

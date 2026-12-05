@@ -29,7 +29,7 @@ export interface RazorpayPaymentDetails {
 }
 
 export function getRazorpayKeyId(): string {
-  const keyId = process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+  const keyId = (process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '').trim();
   if (!keyId) {
     throw new Error('RAZORPAY_KEY_ID is not configured in environment variables.');
   }
@@ -37,7 +37,7 @@ export function getRazorpayKeyId(): string {
 }
 
 export function getRazorpayKeySecret(): string {
-  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
   if (!keySecret) {
     throw new Error('RAZORPAY_KEY_SECRET is not configured in environment variables.');
   }
@@ -49,12 +49,12 @@ export function getRazorpayWebhookSecret(): string {
     process.env.RAZORPAY_WEBHOOK_SECRET ||
     process.env.RAZORPAY_KEY_SECRET ||
     'zarish_webhook_secret_2025'
-  );
+  ).trim();
 }
 
 export function isRazorpayConfigured(): boolean {
-  const keyId = process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
-  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  const keyId = (process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '').trim();
+  const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
   return Boolean(
     keyId &&
     keySecret &&
@@ -143,6 +143,50 @@ export async function fetchRazorpayPayment(paymentId: string): Promise<RazorpayP
     error_code: data.error_code,
     error_description: data.error_description,
   };
+}
+
+/**
+ * Fetches all payment attempts recorded by Razorpay for a given Razorpay Order ID.
+ * Used to recover UPI / mobile drop-off payments where client-side verify didn't run.
+ */
+export async function fetchRazorpayOrderPayments(
+  razorpayOrderId: string
+): Promise<RazorpayPaymentDetails[]> {
+  const keyId = getRazorpayKeyId();
+  const keySecret = getRazorpayKeySecret();
+  const authHeader = 'Basic ' + Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+
+  const response = await fetch(
+    `https://api.razorpay.com/v1/orders/${encodeURIComponent(razorpayOrderId)}/payments`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: authHeader,
+      },
+      cache: 'no-store',
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    console.error('Razorpay Fetch Order Payments API error:', data);
+    throw new Error(data.error?.description || 'Failed to fetch payments for Razorpay order');
+  }
+
+  const items: any[] = Array.isArray(data?.items) ? data.items : [];
+  return items.map((item) => ({
+    id: item.id,
+    order_id: item.order_id,
+    amount: Number(item.amount),
+    currency: item.currency,
+    status: item.status,
+    method: item.method,
+    email: item.email,
+    contact: item.contact,
+    error_code: item.error_code,
+    error_description: item.error_description,
+  }));
 }
 
 /**

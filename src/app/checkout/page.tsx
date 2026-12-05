@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
@@ -11,6 +11,12 @@ import Footer from '@/components/layout/Footer';
 import { IconArrowRight, IconShield, IconTruck, IconShoppingBag } from '@/components/icons';
 import { INDIAN_STATES } from '@/lib/constants';
 import { loadRazorpayScript } from '@/lib/loadRazorpay';
+import {
+  savePendingRazorpayOrder,
+  readPendingRazorpayOrder,
+  clearPendingRazorpayOrder,
+  checkPendingRazorpayOrderPaid,
+} from '@/lib/razorpayClientRecovery';
 import DeliveryMethodSelector from '@/components/checkout/DeliveryMethodSelector';
 import {
   resolveDeliveryDetails,
@@ -35,6 +41,52 @@ function CheckoutContent() {
 
   const [directProduct, setDirectProduct] = useState<Product | null>(null);
   const [productLoading, setProductLoading] = useState(Boolean(productId));
+  const checkingPendingRef = useRef(false);
+
+  // Auto-recover paid UPI orders when returning from GPay/PhonePe (or if iOS/Instagram reloaded the tab)
+  useEffect(() => {
+    let cancelled = false;
+
+    const tryRecoverPendingOrder = async (retries = 1) => {
+      if (checkingPendingRef.current) return;
+      const pending = readPendingRazorpayOrder();
+      if (!pending) return;
+
+      checkingPendingRef.current = true;
+      try {
+        const isPaid = await checkPendingRazorpayOrderPaid(
+          pending.orderNumber,
+          pending.razorpayOrderId,
+          retries
+        );
+        if (!cancelled && isPaid) {
+          clearPendingRazorpayOrder();
+          if (!pending.isDirect) {
+            clearCart();
+          }
+          router.push(`/order-confirmation/${pending.orderNumber}`);
+        }
+      } finally {
+        checkingPendingRef.current = false;
+      }
+    };
+
+    tryRecoverPendingOrder(0);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        tryRecoverPendingOrder(1);
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [clearCart, router]);
 
   // Form states
   const [fullName, setFullName] = useState('');
@@ -358,6 +410,9 @@ function CheckoutContent() {
         throw new Error('Could not load Razorpay payment gateway. Please check your connection.');
       }
 
+      // Save pending order before opening Razorpay so returning from GPay/PhonePe always recovers
+      savePendingRazorpayOrder(data.orderNumber, data.razorpayOrderId, isDirect);
+
       // 3. Open Razorpay Checkout Window
       const options = {
         key: data.keyId,
@@ -391,16 +446,43 @@ function CheckoutContent() {
 
             const verifyData = await verifyRes.json();
             if (verifyRes.ok && verifyData.success) {
+              clearPendingRazorpayOrder();
               if (!isDirect) {
                 clearCart();
               }
               router.push(`/order-confirmation/${data.orderNumber}`);
             } else {
+              const recovered = await checkPendingRazorpayOrderPaid(
+                data.orderNumber,
+                data.razorpayOrderId,
+                1
+              );
+              if (recovered) {
+                clearPendingRazorpayOrder();
+                if (!isDirect) {
+                  clearCart();
+                }
+                router.push(`/order-confirmation/${data.orderNumber}`);
+                return;
+              }
               setError(verifyData.error || 'Payment verification failed. Please contact support.');
               setSubmitting(false);
             }
           } catch (vErr: any) {
             console.error('Payment verification request failed:', vErr);
+            const recovered = await checkPendingRazorpayOrderPaid(
+              data.orderNumber,
+              data.razorpayOrderId,
+              2
+            );
+            if (recovered) {
+              clearPendingRazorpayOrder();
+              if (!isDirect) {
+                clearCart();
+              }
+              router.push(`/order-confirmation/${data.orderNumber}`);
+              return;
+            }
             setError(
               'Could not verify payment with server. If your account was debited, contact support with Order #' +
                 data.orderNumber
@@ -409,7 +491,20 @@ function CheckoutContent() {
           }
         },
         modal: {
-          ondismiss: function () {
+          ondismiss: async function () {
+            const recovered = await checkPendingRazorpayOrderPaid(
+              data.orderNumber,
+              data.razorpayOrderId,
+              2
+            );
+            if (recovered) {
+              clearPendingRazorpayOrder();
+              if (!isDirect) {
+                clearCart();
+              }
+              router.push(`/order-confirmation/${data.orderNumber}`);
+              return;
+            }
             setSubmitting(false);
           },
         },
