@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Order } from '@/lib/types';
+import { sortOrdersForPrint } from '@/lib/order-print-sort';
 import {
   DEFAULT_SHIPPING_SENDER_INFO,
   getLocalShippingSender,
@@ -88,12 +89,15 @@ export default function ShippingLabelPrintModal({
   const todayCount = baseOrders.filter((o) => toIST(o.created_at) === todayIST).length;
   const yesterdayCount = baseOrders.filter((o) => toIST(o.created_at) === yesterdayIST).length;
 
-  const activeOrders = baseOrders.filter((o) => {
-    if (dateSubFilter === 'ready') return isReadyToShipOrder(o);
-    if (dateSubFilter === 'today') return toIST(o.created_at) === todayIST;
-    if (dateSubFilter === 'yesterday') return toIST(o.created_at) === yesterdayIST;
-    return true;
-  });
+  const activeOrders = sortOrdersForPrint(
+    baseOrders.filter((o) => {
+      if (dateSubFilter === 'ready') return isReadyToShipOrder(o);
+      if (dateSubFilter === 'today') return toIST(o.created_at) === todayIST;
+      if (dateSubFilter === 'yesterday') return toIST(o.created_at) === yesterdayIST;
+      return true;
+    }),
+    'oldest_first'
+  );
 
   const unshippedActiveIds = activeOrders.filter(isReadyToShipOrder).map((o) => o.id);
 
@@ -194,6 +198,7 @@ export default function ShippingLabelPrintModal({
               .print-thermal-card {
                 width: 100mm !important;
                 max-width: 100mm !important;
+                min-height: 0 !important;
                 height: 148mm !important;
                 max-height: 148mm !important;
                 margin: 0 !important;
@@ -477,7 +482,7 @@ export default function ShippingLabelPrintModal({
                   <span>
                     Direct Thermal 4&quot;&times;6&quot; (100&times;150mm) &middot; 1 Sticker per Order &middot;
                     Perfect fit for Helett / Zebra thermal printers &middot; {activeOrders.length}{' '}
-                    {activeOrders.length === 1 ? 'Sticker' : 'Stickers'}
+                    {activeOrders.length === 1 ? 'Sticker' : 'Stickers'} &middot; Oldest &rarr; Newest
                   </span>
                 </div>
                 <div className="text-[11px] text-[#7A6F66]">
@@ -490,7 +495,7 @@ export default function ShippingLabelPrintModal({
                   <span className="font-semibold text-[#2C241E]">📄 Format:</span>
                   <span>
                     1 Full Row per Order (4 horizontal strips per A4 sheet with scissor cut marks) &middot;{' '}
-                    {totalSheets} {totalSheets === 1 ? 'A4 Sheet' : 'A4 Sheets'}
+                    {totalSheets} {totalSheets === 1 ? 'A4 Sheet' : 'A4 Sheets'} &middot; Oldest &rarr; Newest
                   </span>
                 </div>
                 <div className="text-[11px] text-[#7A6F66]">
@@ -705,7 +710,7 @@ function ShippingLabelThermalContent({
     addr.deliveryMethodTitle ||
     (addr.deliveryMethod === 'speed_post'
       ? 'Speed Post'
-      : addr.deliveryMethod === 'dtdc_express'
+      : addr.deliveryMethod === 'dtdc' || addr.deliveryMethod === 'dtdc_express'
       ? 'DTDC Express'
       : 'India Post Parcel');
 
@@ -924,7 +929,7 @@ function ShippingLabelRowContent({
     addr.deliveryMethodTitle ||
     (addr.deliveryMethod === 'speed_post'
       ? 'Speed Post'
-      : addr.deliveryMethod === 'dtdc_express'
+      : addr.deliveryMethod === 'dtdc' || addr.deliveryMethod === 'dtdc_express'
       ? 'DTDC Express'
       : 'India Post Parcel');
 

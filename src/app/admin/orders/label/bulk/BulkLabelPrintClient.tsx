@@ -107,6 +107,7 @@ export default function BulkLabelPrintClient({
               .bulk-label-item-a6 {
                 width: 100mm !important;
                 max-width: 100mm !important;
+                min-height: 0 !important;
                 height: 148mm !important;
                 max-height: 148mm !important;
                 margin: 0 !important;
@@ -155,7 +156,7 @@ export default function BulkLabelPrintClient({
           </button>
           <span className="text-gray-300">|</span>
           <span className="text-xs font-black uppercase text-[#C4161C] tracking-wide">
-            📮 Bulk Printing ({items.length}) India Post Consignments
+            📮 Bulk Printing ({items.length}) India Post Consignments • Oldest → Newest
           </span>
         </div>
 
@@ -251,7 +252,7 @@ export default function BulkLabelPrintClient({
             return (
               <div
                 key={order.id}
-                className="bulk-label-item-a6 w-[100mm] min-h-[150mm] max-w-[100mm] bg-white border-2 border-black rounded-xs p-3.5 flex flex-col justify-between text-[#111] shadow-xl print:shadow-none print:border-2 print:border-black print:p-[3.5mm]"
+                className="bulk-label-item-a6 w-[100mm] min-h-[150mm] print:min-h-0 max-w-[100mm] bg-white border-2 border-black rounded-xs p-3.5 flex flex-col justify-between text-[#111] shadow-xl print:shadow-none print:border-2 print:border-black print:p-[3.5mm]"
                 style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
               >
                 {/* Header: Official Emblem + Service Badge */}

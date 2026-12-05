@@ -3,6 +3,7 @@ import { createAdminClient } from '@/utils/supabase/admin';
 import { createIndiaPostShippingLabel } from '@/lib/indiapost';
 import { sendOrderShippedEmail } from '@/lib/email';
 import type { Order } from '@/lib/types';
+import { isIndiaPostShipping } from '@/lib/shipping-carrier';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -36,6 +37,16 @@ export async function POST(request: NextRequest) {
     }
 
     const orderData = order as Order;
+
+    if (!isIndiaPostShipping(orderData.shipping_address)) {
+      return NextResponse.json(
+        {
+          error:
+            'This order uses DTDC or an unrecognized courier. Create its AWB manually and save the DTDC tracking details instead.',
+        },
+        { status: 422 }
+      );
+    }
 
     // 2. Call India Post API to generate shipping label
     const labelResult = await createIndiaPostShippingLabel({

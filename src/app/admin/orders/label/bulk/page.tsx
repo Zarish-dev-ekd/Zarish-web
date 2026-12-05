@@ -3,6 +3,8 @@ import { notFound } from 'next/navigation';
 import { createAdminClient } from '@/utils/supabase/admin';
 import type { Order, ShippingAddress } from '@/lib/types';
 import { STORE_SENDER_CONFIG } from '@/lib/indiapost';
+import { isIndiaPostShipping } from '@/lib/shipping-carrier';
+import { sortOrdersForPrint } from '@/lib/order-print-sort';
 import BulkLabelPrintClient, { BulkLabelItem } from './BulkLabelPrintClient';
 
 export const dynamic = 'force-dynamic';
@@ -37,13 +39,27 @@ export default async function BulkIndiaPostLabelPage({ searchParams }: BulkLabel
   const { data: orders, error } = await supabase
     .from('orders')
     .select('*, items:order_items(*, product:products(sku))')
-    .in('id', orderIds);
+    .in('id', orderIds)
+    .order('created_at', { ascending: true });
 
   if (error || !orders || orders.length === 0) {
     notFound();
   }
 
-  const items: BulkLabelItem[] = (orders as Order[]).map((order) => {
+  // Sort strictly oldest-first -> newest-last because .in('id', ...) does not guarantee print sequence.
+  const indiaPostOrders = sortOrdersForPrint(
+    (orders as Order[]).filter((order) =>
+      isIndiaPostShipping(order.shipping_address)
+    ),
+    'oldest_first',
+    orderIds
+  );
+
+  if (indiaPostOrders.length === 0) {
+    notFound();
+  }
+
+  const items: BulkLabelItem[] = indiaPostOrders.map((order) => {
     const rawAddress: any = order.shipping_address || {};
     const addr: ShippingAddress =
       typeof rawAddress === 'string'

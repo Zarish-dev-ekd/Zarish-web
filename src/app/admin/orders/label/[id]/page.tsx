@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { createAdminClient } from '@/utils/supabase/admin';
 import type { Order, ShippingAddress } from '@/lib/types';
 import { STORE_SENDER_CONFIG } from '@/lib/indiapost';
+import { isIndiaPostShipping } from '@/lib/shipping-carrier';
 import LabelPrintClient from './LabelPrintClient';
 
 export const dynamic = 'force-dynamic';
@@ -31,6 +32,11 @@ export default async function IndiaPostLabelPage({ params }: LabelPageProps) {
   }
 
   const orderData = order as Order;
+
+  if (!isIndiaPostShipping(orderData.shipping_address)) {
+    notFound();
+  }
+
   const rawAddress: any = orderData.shipping_address || {};
   const addr: ShippingAddress =
     typeof rawAddress === 'string'

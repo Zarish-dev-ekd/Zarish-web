@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
 import { formatPrice } from '@/lib/utils';
 import type { Order } from '@/lib/types';
+import { isDtdcShipping, isIndiaPostShipping } from '@/lib/shipping-carrier';
 import { IconX } from '@/components/icons';
 import ShippingLabelPrintModal from '@/components/admin/ShippingLabelPrintModal';
 import BarcodeSvg from '@/components/admin/BarcodeSvg';
@@ -380,11 +381,19 @@ export default function AdminOrdersPage() {
   };
 
   const handleBulkBookIndiaPost = async () => {
-    const unbooked = orders.filter(
+    const selectedUnbooked = orders.filter(
       (o) => selectedOrderIds.includes(o.id) && !o.tracking_number && isConfirmedPaidOrder(o)
     );
+    const unbooked = selectedUnbooked.filter((order) => isIndiaPostShipping(order.shipping_address));
+    const skippedDtdcCount = selectedUnbooked.filter((order) => isDtdcShipping(order.shipping_address)).length;
+
     if (unbooked.length === 0) {
-      showToast('All selected confirmed orders already have India Post barcodes assigned', 'success');
+      showToast(
+        skippedDtdcCount > 0
+          ? 'DTDC orders cannot be booked with India Post. Create their AWBs manually and save the tracking details.'
+          : 'No selected orders are eligible for India Post booking.',
+        'error'
+      );
       return;
     }
 
@@ -420,7 +429,9 @@ export default function AdminOrdersPage() {
 
     setBulkBookingIP(false);
     showToast(
-      `✓ Successfully booked ${successCount} of ${unbooked.length} orders with India Post!`,
+      `✓ Successfully booked ${successCount} of ${unbooked.length} India Post order(s).${
+        skippedDtdcCount > 0 ? ` Skipped ${skippedDtdcCount} DTDC order(s).` : ''
+      }`,
       successCount > 0 ? 'success' : 'error'
     );
   };
@@ -548,6 +559,15 @@ export default function AdminOrdersPage() {
   };
 
   const handleGenerateIndiaPostLabel = async (orderId: string, forceNew = false) => {
+    const order = orders.find((item) => item.id === orderId);
+    if (!order || !isIndiaPostShipping(order.shipping_address)) {
+      showToast(
+        'DTDC orders must be booked manually. Add the DTDC AWB and tracking link below instead.',
+        'error'
+      );
+      return;
+    }
+
     try {
       setGeneratingLabelId(orderId);
       const res = await fetch('/api/admin/shipping/indiapost/create-label', {
@@ -643,6 +663,9 @@ export default function AdminOrdersPage() {
 
   // Ready-to-Ship Queue: ALL paid/confirmed unshipped orders (automatically includes after-6 PM carryover + today's orders)
   const readyToShipOrders = orders.filter(isReadyToShipOrder);
+  const indiaPostReadyToShipOrders = readyToShipOrders.filter((order) =>
+    isIndiaPostShipping(order.shipping_address)
+  );
   const readyCarryoverOrders = readyToShipOrders.filter((o) => toISTDateString(o.created_at) !== todayIST);
   const readyTodayOrders = readyToShipOrders.filter((o) => toISTDateString(o.created_at) === todayIST);
 
@@ -780,16 +803,16 @@ export default function AdminOrdersPage() {
             </div>
           </button>
 
-          {readyToShipOrders.length > 0 && (
+          {indiaPostReadyToShipOrders.length > 0 && (
             <a
-              href={`/admin/orders/label/bulk?ids=${readyToShipOrders.map((o) => o.id).join(',')}`}
+              href={`/admin/orders/label/bulk?ids=${indiaPostReadyToShipOrders.map((o) => o.id).join(',')}`}
               target="_blank"
               rel="noreferrer"
               className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2C241E] hover:bg-[#43362A] text-white text-xs font-semibold transition-all shadow-xs active:scale-95 whitespace-nowrap"
-              title="Print 4x6 thermal shipping labels for all unshipped confirmed orders (includes yesterday after-6 PM + today)"
+              title="Print official India Post labels for India Post and EMS orders only"
             >
               <span>🖨️</span>
-              <span>Print Labels ({readyToShipOrders.length})</span>
+              <span>Print IP Labels ({indiaPostReadyToShipOrders.length})</span>
             </a>
           )}
         </div>
@@ -1290,7 +1313,7 @@ export default function AdminOrdersPage() {
                         <span>🖨️</span>
                         <span>Box Label</span>
                       </button>
-                      {order.tracking_number ? (
+                      {isIndiaPostShipping(order.shipping_address) ? order.tracking_number ? (
                         <a
                           href={`/admin/orders/label/${order.id}`}
                           target="_blank"
@@ -1312,6 +1335,13 @@ export default function AdminOrdersPage() {
                           <span>📮</span>
                           <span>{generatingLabelId === order.id ? 'Booking...' : 'Book IP'}</span>
                         </button>
+                      ) : (
+                        <div
+                          className="py-2.5 px-2 rounded-lg border border-[#D8B4FE] bg-[#FAF5FF] text-[#7E22CE] text-xs font-bold flex items-center justify-center text-center"
+                          title="Create the DTDC shipment manually, then enter its AWB and tracking link."
+                        >
+                          DTDC: Add AWB
+                        </div>
                       )}
                       <button
                         type="button"
@@ -1585,7 +1615,7 @@ export default function AdminOrdersPage() {
                               <span>🖨️</span>
                               <span>Print</span>
                             </button>
-                            {order.tracking_number ? (
+                            {isIndiaPostShipping(order.shipping_address) ? order.tracking_number ? (
                               <a
                                 href={`/admin/orders/label/${order.id}`}
                                 target="_blank"
@@ -1607,6 +1637,13 @@ export default function AdminOrdersPage() {
                                 <span>📮</span>
                                 <span>{generatingLabelId === order.id ? 'Booking...' : 'Book IP'}</span>
                               </button>
+                            ) : (
+                              <span
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#D8B4FE] bg-[#FAF5FF] text-[#7E22CE] text-xs font-bold whitespace-nowrap"
+                                title="Create the DTDC shipment manually, then enter its AWB and tracking link."
+                              >
+                                DTDC: Add AWB
+                              </span>
                             )}
                             <button
                               type="button"
@@ -1807,6 +1844,7 @@ export default function AdminOrdersPage() {
                   </div>
 
                   {/* Automated India Post 1-Click Dispatch & Label */}
+                  {isIndiaPostShipping(inspectedOrder.shipping_address) && (
                   <div className="p-3.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] mb-3">
                     <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
                       <div className="flex items-center gap-2">
@@ -1877,6 +1915,16 @@ export default function AdminOrdersPage() {
                       )}
                     </div>
                   </div>
+                  )}
+
+                  {isDtdcShipping(inspectedOrder.shipping_address) && (
+                    <div className="p-3.5 rounded-lg border border-[#D8B4FE] bg-[#FAF5FF] mb-3">
+                      <p className="text-xs font-bold text-[#7E22CE]">DTDC manual booking</p>
+                      <p className="text-[11px] text-[#6B21A8] mt-1 leading-relaxed">
+                        Create the DTDC shipment outside the website, then enter the DTDC AWB and tracking link below. India Post booking and labels are disabled for this order.
+                      </p>
+                    </div>
+                  )}
 
                   {/* AWB Tracking & Shipment Tracking Link Inputs */}
                   <div className="mt-3 pt-3 border-t border-[#F0EBE1] space-y-3">
@@ -2099,6 +2147,7 @@ export default function AdminOrdersPage() {
                     <span>Print Box Label</span>
                   </button>
 
+                  {isIndiaPostShipping(inspectedOrder.shipping_address) && (
                   <a
                     href={`/admin/orders/label/${inspectedOrder.id}`}
                     target="_blank"
@@ -2109,6 +2158,7 @@ export default function AdminOrdersPage() {
                     <span>📮</span>
                     <span>Print IP Label (A6)</span>
                   </a>
+                  )}
                 </div>
 
                 <button
@@ -2129,6 +2179,13 @@ export default function AdminOrdersPage() {
         const selectedList = orders.filter((o) => selectedOrderIds.includes(o.id));
         const confirmedSelected = selectedList.filter(isConfirmedPaidOrder);
         const pendingSelectedCount = selectedList.length - confirmedSelected.length;
+        const labelCandidates = confirmedSelected.length > 0 ? confirmedSelected : selectedList;
+        const indiaPostSelected = labelCandidates.filter((order) =>
+          isIndiaPostShipping(order.shipping_address)
+        );
+        const dtdcSelectedCount = labelCandidates.filter((order) =>
+          isDtdcShipping(order.shipping_address)
+        ).length;
 
         return (
           <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[99999] w-[95%] max-w-3xl bg-[#2C241E] text-white px-4 sm:px-6 py-3.5 rounded-2xl shadow-2xl border border-[#4A3B2C] flex flex-wrap items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-5 duration-200">
@@ -2228,7 +2285,13 @@ export default function AdminOrdersPage() {
               </div>
 
               {/* 1-Click Bulk Book with India Post */}
-              {orders.some((o) => selectedOrderIds.includes(o.id) && !o.tracking_number && isConfirmedPaidOrder(o)) && (
+              {orders.some(
+                (order) =>
+                  selectedOrderIds.includes(order.id) &&
+                  !order.tracking_number &&
+                  isConfirmedPaidOrder(order) &&
+                  isIndiaPostShipping(order.shipping_address)
+              ) && (
                 <button
                   type="button"
                   disabled={bulkBookingIP || bulkUpdating}
@@ -2241,23 +2304,40 @@ export default function AdminOrdersPage() {
                     {bulkBookingIP
                       ? 'Booking...'
                       : `Bulk Book IP (${
-                          orders.filter((o) => selectedOrderIds.includes(o.id) && !o.tracking_number && isConfirmedPaidOrder(o)).length
+                          orders.filter(
+                            (order) =>
+                              selectedOrderIds.includes(order.id) &&
+                              !order.tracking_number &&
+                              isConfirmedPaidOrder(order) &&
+                              isIndiaPostShipping(order.shipping_address)
+                          ).length
                         })`}
                   </span>
                 </button>
               )}
 
               {/* Bulk Print Official India Post Barcode Labels (Confirmed Only) */}
+              {indiaPostSelected.length > 0 && (
               <a
-                href={`/admin/orders/label/bulk?ids=${(confirmedSelected.length > 0 ? confirmedSelected : selectedList).map((o) => o.id).join(',')}`}
+                href={`/admin/orders/label/bulk?ids=${indiaPostSelected.map((order) => order.id).join(',')}`}
                 target="_blank"
                 rel="noreferrer"
                 className="px-3 py-1.5 rounded-lg bg-[#C4161C] hover:bg-[#A31217] text-white text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
                 title="Bulk print official India Post A6/A4 labels with Code 128 barcodes & post office receipts"
               >
                 <span>📮</span>
-                <span>Print IP Labels ({confirmedSelected.length > 0 ? confirmedSelected.length : selectedList.length})</span>
+                <span>Print IP Labels ({indiaPostSelected.length})</span>
               </a>
+              )}
+
+              {dtdcSelectedCount > 0 && (
+                <span
+                  className="text-[11px] text-violet-200 font-medium"
+                  title="DTDC labels are created manually; add the AWB and tracking link to each DTDC order."
+                >
+                  DTDC: manual AWB ({dtdcSelectedCount})
+                </span>
+              )}
 
               {/* Bulk Print Delivery Box Labels (Confirmed Only) */}
               <button

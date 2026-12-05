@@ -10,6 +10,7 @@
  */
 
 import type { Order, ShippingAddress } from './types';
+import { isIndiaPostShipping } from './shipping-carrier';
 
 // Environment & Configuration Defaults
 const INDIAPOST_ENV = process.env.INDIAPOST_ENV || 'production'; // 'sandbox' | 'production'
@@ -197,6 +198,16 @@ export async function createIndiaPostShippingLabel(
   params: CreateLabelParams
 ): Promise<CreateLabelResult> {
   const { order, senderOverride } = params;
+
+  if (!isIndiaPostShipping(order.shipping_address)) {
+    return {
+      success: false,
+      barcode: '',
+      serviceType: 'BP',
+      error: 'India Post labels are available only for India Post or EMS Speed Post orders.',
+    };
+  }
+
   const token = await getIndiaPostAccessToken();
 
   const rawAddress: any = order.shipping_address || {};
