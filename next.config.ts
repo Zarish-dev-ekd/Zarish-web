@@ -10,8 +10,32 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          {
+            key: 'Referrer-Policy',
+            value: 'strict-origin-when-cross-origin',
+          },
+        ],
+      },
+    ];
+  },
   async redirects() {
     return [
+      {
+        source: '/:path*',
+        has: [
+          {
+            type: 'host',
+            value: 'zarish-web.vercel.app',
+          },
+        ],
+        destination: 'https://www.zarishbynehalamufeed.com/:path*',
+        permanent: true,
+      },
       {
         source: '/dashboard',
         destination: '/admin',
