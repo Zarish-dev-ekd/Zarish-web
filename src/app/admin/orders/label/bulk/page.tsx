@@ -5,7 +5,7 @@ import type { Order } from '@/lib/types';
 import { STORE_SENDER_CONFIG } from '@/lib/indiapost';
 import { isIndiaPostShipping, resolveIndiaPostLabelMeta } from '@/lib/shipping-carrier';
 import { sortOrdersForPrint } from '@/lib/order-print-sort';
-import { ensureOrderOfficialIndiaPostBarcode } from '@/lib/indiapost-pool-server';
+import { ensureBatchOfficialIndiaPostBarcodes } from '@/lib/indiapost-pool-server';
 import BulkLabelPrintClient, { BulkLabelItem } from './BulkLabelPrintClient';
 
 export const dynamic = 'force-dynamic';
@@ -66,12 +66,19 @@ export default async function BulkIndiaPostLabelPage({ searchParams }: BulkLabel
   let skippedUnpaidCount = 0;
   let poolError: string | null = null;
 
+  let allocationMap = new Map<string, Awaited<ReturnType<typeof ensureBatchOfficialIndiaPostBarcodes>> extends Map<string, infer V> ? V : never>();
+  try {
+    allocationMap = await ensureBatchOfficialIndiaPostBarcodes(indiaPostOrders);
+  } catch (err: any) {
+    poolError = err?.message || 'Could not allocate official India Post barcodes.';
+  }
+
   for (const order of indiaPostOrders) {
     let effectiveTracking = order.tracking_number || null;
     let allocatedContractNo: string | null = null;
 
-    try {
-      const allocation = await ensureOrderOfficialIndiaPostBarcode(order);
+    const allocation = allocationMap.get(order.id);
+    if (allocation) {
       if (allocation.barcode) {
         effectiveTracking = allocation.barcode;
         allocatedContractNo = allocation.contractNo;
@@ -83,10 +90,6 @@ export default async function BulkIndiaPostLabelPage({ searchParams }: BulkLabel
         skippedUnpaidCount++;
       } else if (allocation.error && !poolError) {
         poolError = allocation.error;
-      }
-    } catch (err: any) {
-      if (!poolError) {
-        poolError = err?.message || 'Could not allocate official India Post barcode.';
       }
     }
 

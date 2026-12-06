@@ -6,7 +6,7 @@ import type { Order } from '@/lib/types';
 import { isIndiaPostShipping } from '@/lib/shipping-carrier';
 import { sortOrdersForPrint } from '@/lib/order-print-sort';
 import {
-  ensureOrderOfficialIndiaPostBarcode,
+  ensureBatchOfficialIndiaPostBarcodes,
   getIndiaPostBarcodePools,
 } from '@/lib/indiapost-pool-server';
 
@@ -79,8 +79,11 @@ export async function POST(request: NextRequest) {
     let newlyAllocatedCount = 0;
     let skippedUnpaidCount = 0;
 
+    const allocationMap = await ensureBatchOfficialIndiaPostBarcodes(orderedIndiaPost);
+
     for (const order of orderedIndiaPost) {
-      const res = await ensureOrderOfficialIndiaPostBarcode(order);
+      const res = allocationMap.get(order.id);
+      if (!res) continue;
       assigned[order.id] = {
         barcode: res.barcode,
         serviceType: res.serviceType,

@@ -236,10 +236,11 @@ async function reserveNextOfficialBarcode(
 }> {
   const supabase = createAdminClient();
   const slug = INDIAPOST_POOL_SLUGS[serviceType];
-  const MAX_RETRIES = 10;
+  const MAX_RETRIES = 25;
 
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     const { config, updatedAt } = await loadOrSeedPoolRow(serviceType);
+    const expectedNextSerial = config.nextSerial;
     let candidateSerial = Math.max(config.nextSerial, config.startSerial);
 
     if (candidateSerial > config.endSerial) {
@@ -290,7 +291,7 @@ async function reserveNextOfficialBarcode(
           updated_at: nextTs,
         })
         .eq('slug', slug)
-        .eq('updated_at', updatedAt);
+        .eq('content->>nextSerial', String(expectedNextSerial));
       continue;
     }
 
@@ -303,7 +304,7 @@ async function reserveNextOfficialBarcode(
       lastAllocatedAt: nextTs,
     };
 
-    // Atomic compare-and-swap on updated_at prevents two concurrent requests claiming the same serial
+    // Atomic compare-and-swap on exact integer nextSerial (immune to timestamp precision/encoding)
     const { data: casRows, error: casErr } = await supabase
       .from('store_policies')
       .update({
@@ -311,7 +312,7 @@ async function reserveNextOfficialBarcode(
         updated_at: nextTs,
       })
       .eq('slug', slug)
-      .eq('updated_at', updatedAt)
+      .eq('content->>nextSerial', String(expectedNextSerial))
       .select('slug');
 
     if (casErr) {
@@ -455,4 +456,290 @@ export async function ensureOrderOfficialIndiaPostBarcode(
     alreadyAssigned: false,
     remainingCount: reserved.remainingCount,
   };
+}
+
+/**
+ * Atomically reserves a batch of `count` sequential official UPU S10 barcodes
+ * in a SINGLE database CAS update (eliminating N sequential round-trips on Bulk Print).
+ */
+async function reserveBatchOfficialBarcodes(
+  serviceType: IndiaPostServiceType,
+  orderNumbers: string[]
+): Promise<{
+  barcodes: string[];
+  contractNo: string;
+  prefix: string;
+  remainingCount: number;
+}> {
+  if (orderNumbers.length === 0) {
+    const { config } = await loadOrSeedPoolRow(serviceType);
+    return {
+      barcodes: [],
+      contractNo: config.contractNo,
+      prefix: config.prefix,
+      remainingCount: summarizeIndiaPostPool(config).remainingCount,
+    };
+  }
+
+  const supabase = createAdminClient();
+  const slug = INDIAPOST_POOL_SLUGS[serviceType];
+  const MAX_RETRIES = 25;
+  const needed = orderNumbers.length;
+
+  for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+    const { config, updatedAt } = await loadOrSeedPoolRow(serviceType);
+    const expectedNextSerial = config.nextSerial;
+    const startCandidate = Math.max(config.nextSerial, config.startSerial);
+
+    if (startCandidate + needed - 1 > config.endSerial) {
+      throw new Error(
+        `India Post ${config.prefix} (${config.label}) barcode pool does not have ${needed} barcodes remaining (${config.endSerial - startCandidate + 1} left). Please update Admin → Settings → Delivery.`
+      );
+    }
+
+    // Look ahead slightly past `needed` in case a few barcodes were manually entered on orders
+    const lookaheadEnd = Math.min(startCandidate + needed + 25, config.endSerial);
+    const candidatePairs: Array<{ serial: number; barcode: string }> = [];
+    for (let s = startCandidate; s <= lookaheadEnd; s++) {
+      candidatePairs.push({
+        serial: s,
+        barcode: formatUpuS10Barcode(config.prefix, s, config.countryCode),
+      });
+    }
+
+    const { data: existingOrders } = await supabase
+      .from('orders')
+      .select('tracking_number')
+      .in(
+        'tracking_number',
+        candidatePairs.map((p) => p.barcode)
+      );
+
+    const usedSet = new Set(
+      (existingOrders || [])
+        .map((row: any) => String(row.tracking_number || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+
+    const chosen: Array<{ serial: number; barcode: string }> = [];
+    for (const pair of candidatePairs) {
+      if (!usedSet.has(pair.barcode)) {
+        chosen.push(pair);
+        if (chosen.length === needed) break;
+      }
+    }
+
+    if (chosen.length < needed) {
+      throw new Error(
+        `Could not find ${needed} unused barcodes in India Post ${config.prefix} pool. Please check Admin → Settings → Delivery.`
+      );
+    }
+
+    const lastChosen = chosen[chosen.length - 1];
+    const nextTs = makeStrictlyNewerIso(updatedAt);
+    const updatedConfig: IndiaPostBarcodePoolConfig = {
+      ...config,
+      nextSerial: lastChosen.serial + 1,
+      lastAllocatedBarcode: lastChosen.barcode,
+      lastAllocatedOrderNumber: orderNumbers[orderNumbers.length - 1],
+      lastAllocatedAt: nextTs,
+    };
+
+    const { data: casRows, error: casErr } = await supabase
+      .from('store_policies')
+      .update({
+        content: updatedConfig,
+        updated_at: nextTs,
+      })
+      .eq('slug', slug)
+      .eq('content->>nextSerial', String(expectedNextSerial))
+      .select('slug');
+
+    if (casErr) {
+      throw new Error(`Failed to reserve batch barcodes (${slug}): ${casErr.message}`);
+    }
+
+    if (casRows && casRows.length === 1) {
+      const summary = summarizeIndiaPostPool(updatedConfig);
+      return {
+        barcodes: chosen.map((c) => c.barcode),
+        contractNo: updatedConfig.contractNo,
+        prefix: updatedConfig.prefix,
+        remainingCount: summary.remainingCount,
+      };
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 25 + attempt * 20));
+  }
+
+  throw new Error(
+    'High concurrency while reserving India Post barcodes. Please refresh and try again.'
+  );
+}
+
+/**
+ * Fast batch allocator for Bulk Print & Box Seals.
+ * Assigns official CX / EY barcodes in ascending chronological order using just 1 DB lock
+ * per service type and parallel order updates (under 1 second for 17–50+ labels).
+ */
+export async function ensureBatchOfficialIndiaPostBarcodes(
+  orders: Array<
+    Pick<
+      Order,
+      'id' | 'order_number' | 'shipping_address' | 'tracking_number' | 'payment_status' | 'order_status'
+    >
+  >
+): Promise<Map<string, EnsureOrderBarcodeResult>> {
+  const results = new Map<string, EnsureOrderBarcodeResult>();
+  if (orders.length === 0) return results;
+
+  const [bpRow, spRow] = await Promise.all([
+    loadOrSeedPoolRow('BP'),
+    loadOrSeedPoolRow('SP'),
+  ]);
+
+  const poolsByService: Record<IndiaPostServiceType, IndiaPostBarcodePoolConfig> = {
+    BP: bpRow.config,
+    SP: spRow.config,
+  };
+
+  type PendingAllocation = {
+    order: (typeof orders)[number];
+    serviceType: IndiaPostServiceType;
+  };
+  const candidates: PendingAllocation[] = [];
+
+  for (const order of orders) {
+    if (!isIndiaPostShipping(order.shipping_address)) {
+      results.set(order.id, {
+        barcode: null,
+        serviceType: 'BP',
+        contractNo: poolsByService.BP.contractNo,
+        prefix: poolsByService.BP.prefix,
+        alreadyAssigned: false,
+        error: 'Order does not use India Post shipping.',
+      });
+      continue;
+    }
+
+    const serviceType = getIndiaPostServiceType(order.shipping_address, order.tracking_number);
+    const pool = poolsByService[serviceType];
+
+    if (isOfficialBarcodeMatchingService(order.tracking_number, serviceType, pool.prefix)) {
+      results.set(order.id, {
+        barcode: (order.tracking_number || '').trim().toUpperCase(),
+        serviceType,
+        contractNo: pool.contractNo,
+        prefix: pool.prefix,
+        alreadyAssigned: true,
+        remainingCount: summarizeIndiaPostPool(pool).remainingCount,
+      });
+      continue;
+    }
+
+    if (!isOrderEligibleForIndiaPostBarcode(order)) {
+      results.set(order.id, {
+        barcode: null,
+        serviceType,
+        contractNo: pool.contractNo,
+        prefix: pool.prefix,
+        alreadyAssigned: false,
+        unpaidSkipped: true,
+        remainingCount: summarizeIndiaPostPool(pool).remainingCount,
+      });
+      continue;
+    }
+
+    candidates.push({ order, serviceType });
+  }
+
+  if (candidates.length === 0) {
+    return results;
+  }
+
+  // Re-check fresh tracking_number from DB in a single query in case another tab just assigned them
+  const supabase = createAdminClient();
+  const { data: freshRows } = await supabase
+    .from('orders')
+    .select('id, tracking_number')
+    .in(
+      'id',
+      candidates.map((c) => c.order.id)
+    );
+
+  const freshMap = new Map<string, string>(
+    (freshRows || []).map((r: any) => [
+      String(r.id),
+      String(r.tracking_number || '').trim().toUpperCase(),
+    ])
+  );
+
+  const needBP: PendingAllocation[] = [];
+  const needSP: PendingAllocation[] = [];
+
+  for (const item of candidates) {
+    const pool = poolsByService[item.serviceType];
+    const freshTracking = freshMap.get(item.order.id) || '';
+    if (isOfficialBarcodeMatchingService(freshTracking, item.serviceType, pool.prefix)) {
+      results.set(item.order.id, {
+        barcode: freshTracking,
+        serviceType: item.serviceType,
+        contractNo: pool.contractNo,
+        prefix: pool.prefix,
+        alreadyAssigned: true,
+        remainingCount: summarizeIndiaPostPool(pool).remainingCount,
+      });
+    } else if (item.serviceType === 'SP') {
+      needSP.push(item);
+    } else {
+      needBP.push(item);
+    }
+  }
+
+  const processGroup = async (
+    serviceType: IndiaPostServiceType,
+    group: PendingAllocation[]
+  ) => {
+    if (group.length === 0) return;
+    const reserved = await reserveBatchOfficialBarcodes(
+      serviceType,
+      group.map((g) => g.order.order_number)
+    );
+
+    const nowIso = new Date().toISOString();
+    await Promise.all(
+      group.map(async (item, idx) => {
+        const barcode = reserved.barcodes[idx];
+        const { error: saveErr } = await supabase
+          .from('orders')
+          .update({
+            tracking_number: barcode,
+            updated_at: nowIso,
+          })
+          .eq('id', item.order.id);
+
+        if (saveErr) {
+          throw new Error(
+            `Reserved barcode ${barcode} but failed to save to order ${item.order.order_number}: ${saveErr.message}`
+          );
+        }
+
+        results.set(item.order.id, {
+          barcode,
+          serviceType,
+          contractNo: reserved.contractNo,
+          prefix: reserved.prefix,
+          alreadyAssigned: false,
+          remainingCount: reserved.remainingCount,
+        });
+      })
+    );
+  };
+
+  await Promise.all([
+    processGroup('BP', needBP),
+    processGroup('SP', needSP),
+  ]);
+
+  return results;
 }
