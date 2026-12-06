@@ -150,3 +150,135 @@ export function formatLabelAddressLines(addr: Partial<ShippingAddress>): {
 
   return { streetLine, cityStateLine, cityStatePinLine };
 }
+
+export interface CustomerOrderStatusInfo {
+  key: 'payment_pending' | 'payment_failed' | 'placed' | 'confirmed' | 'processing' | 'shipped' | 'delivered' | 'cancelled';
+  title: string;
+  badgeText: string;
+  message: string;
+  tone: 'warning' | 'danger' | 'neutral' | 'brand' | 'teal' | 'success';
+  /** 0=Confirmed/Placed, 1=Processing, 2=Shipped, 3=Delivered, -1=not active progress */
+  stepIndex: number;
+  showExpectedDate: boolean;
+  isPaid: boolean;
+}
+
+/**
+ * Maps an order's payment_status + admin order_status to exact customer-facing copy
+ * so unpaid pending orders never display as "Confirmed" and every admin status change
+ * (Placed / Confirmed / Processing / Shipped / Delivered / Cancelled) matches 1-to-1.
+ */
+export function getCustomerOrderStatusInfo(order: {
+  order_status?: string | null;
+  payment_status?: string | null;
+  payment_method?: string | null;
+  tracking_number?: string | null;
+}): CustomerOrderStatusInfo {
+  const normOrder = (order.order_status || 'placed').trim().toLowerCase();
+  const normPay = (order.payment_status || 'pending').trim().toLowerCase();
+  const isCod = (order.payment_method || '').trim().toLowerCase() === 'cod';
+  const isPaid = normPay === 'paid';
+  const isPaymentFailed = normPay === 'failed';
+  const tracking = (order.tracking_number || '').trim();
+
+  if (normOrder === 'cancelled') {
+    return {
+      key: 'cancelled',
+      title: 'Cancelled',
+      badgeText: 'Cancelled',
+      message: 'This order has been cancelled. Please contact ZARISH support if you need help.',
+      tone: 'danger',
+      stepIndex: -1,
+      showExpectedDate: false,
+      isPaid,
+    };
+  }
+
+  // Unpaid online order still in initial placed/pending state — do NOT claim Confirmed!
+  if (!isPaid && !isCod && (normOrder === 'placed' || normOrder === 'pending')) {
+    if (isPaymentFailed) {
+      return {
+        key: 'payment_failed',
+        title: 'Payment Failed',
+        badgeText: 'Payment Failed',
+        message: 'Payment did not go through for this order. No amount was captured — please place a new order.',
+        tone: 'danger',
+        stepIndex: -1,
+        showExpectedDate: false,
+        isPaid: false,
+      };
+    }
+    return {
+      key: 'payment_pending',
+      title: 'Payment Pending',
+      badgeText: 'Payment Pending',
+      message:
+        'Payment has not been confirmed for this order yet. If your account was debited, tap Refresh Status or contact us on WhatsApp.',
+      tone: 'warning',
+      stepIndex: -1,
+      showExpectedDate: false,
+      isPaid: false,
+    };
+  }
+
+  switch (normOrder) {
+    case 'delivered':
+      return {
+        key: 'delivered',
+        title: 'Delivered',
+        badgeText: 'Delivered',
+        message: 'Package delivered to your doorstep. Thank you for choosing ZARISH.',
+        tone: 'success',
+        stepIndex: 3,
+        showExpectedDate: true,
+        isPaid,
+      };
+    case 'shipped':
+      return {
+        key: 'shipped',
+        title: 'Shipped',
+        badgeText: 'Shipped',
+        message: tracking
+          ? `Your order has been dispatched. Tracking / AWB: ${tracking}`
+          : 'Your order has been dispatched and is currently on its way to you.',
+        tone: 'teal',
+        stepIndex: 2,
+        showExpectedDate: true,
+        isPaid,
+      };
+    case 'processing':
+      return {
+        key: 'processing',
+        title: 'Processing',
+        badgeText: 'Processing (Handcrafting)',
+        message: 'Your garment is being carefully prepared and packed for dispatch.',
+        tone: 'brand',
+        stepIndex: 1,
+        showExpectedDate: true,
+        isPaid,
+      };
+    case 'confirmed':
+      return {
+        key: 'confirmed',
+        title: 'Confirmed',
+        badgeText: 'Confirmed',
+        message: "Your order is confirmed. We're preparing these items for shipping.",
+        tone: 'neutral',
+        stepIndex: 0,
+        showExpectedDate: true,
+        isPaid,
+      };
+    case 'placed':
+    default:
+      return {
+        key: 'placed',
+        title: 'Order Placed',
+        badgeText: 'Placed',
+        message: 'Your order has been received and will be confirmed shortly.',
+        tone: 'neutral',
+        stepIndex: 0,
+        showExpectedDate: true,
+        isPaid,
+      };
+  }
+}

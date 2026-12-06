@@ -395,8 +395,20 @@ export async function reconcilePendingOrderWithRazorpay(params: {
       payments.find((p) => p.status === 'authorized');
 
     if (!settledPayment) {
+      const hasInFlightPayment = payments.some((p) => p.status === 'created');
       const latestFailed = payments.find((p) => p.status === 'failed');
       if (latestFailed) {
+        if (!hasInFlightPayment && String(order.payment_status || '').toLowerCase() !== 'failed') {
+          await supabase
+            .from('orders')
+            .update({
+              payment_status: 'failed',
+              razorpay_payment_id: latestFailed.id,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', order.id)
+            .or('payment_status.is.null,and(payment_status.neq.PAID,payment_status.neq.paid)');
+        }
         return {
           paid: false,
           status: 'failed_on_razorpay',

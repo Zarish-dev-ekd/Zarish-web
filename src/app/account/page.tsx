@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
 import { formatPrice } from '@/lib/utils';
-import { getOrderItemColor } from '@/lib/order-item-display';
+import { getCustomerOrderStatusInfo, getOrderItemColor } from '@/lib/order-item-display';
 import { INDIAN_STATES } from '@/lib/constants';
 import type { Order } from '@/lib/types';
 import Header from '@/components/layout/Header';
@@ -131,6 +131,49 @@ export default function CustomerAccountPage() {
       subscription.unsubscribe();
     };
   }, [router, supabase]);
+
+  // Live instant status updates in My Orders whenever Admin updates status or adds tracking
+  useEffect(() => {
+    if (!user?.id) return;
+
+    const refreshUserOrders = async () => {
+      const { data: userOrders, error: ordersErr } = await supabase
+        .from('orders')
+        .select(`
+          *,
+          items:order_items(*)
+        `)
+        .or(`user_id.eq.${user.id},customer_email.eq.${user.email}`)
+        .order('created_at', { ascending: false });
+
+      if (!ordersErr && userOrders) {
+        setOrders(userOrders as Order[]);
+      }
+    };
+
+    const channel = supabase
+      .channel(`account_orders_${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'orders' },
+        () => {
+          refreshUserOrders();
+        }
+      )
+      .subscribe();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshUserOrders();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      supabase.removeChannel(channel);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [user?.id, user?.email, supabase]);
 
   const handleSignOut = async () => {
     await supabase.auth.signOut();
@@ -283,12 +326,27 @@ export default function CustomerAccountPage() {
             ) : (
               <div className="space-y-6">
                 {orders.map((order) => {
-                  const isPaid = order.payment_status?.toLowerCase() === 'paid';
+                  const statusInfo = getCustomerOrderStatusInfo(order);
+                  const isPaid = statusInfo.isPaid;
+                  const isPaymentFailed = order.payment_status?.toLowerCase() === 'failed';
                   const dateFormatted = new Date(order.created_at).toLocaleDateString('en-IN', {
                     day: 'numeric',
                     month: 'short',
                     year: 'numeric',
                   });
+
+                  const statusPillClass =
+                    statusInfo.tone === 'success'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : statusInfo.tone === 'teal'
+                      ? 'bg-teal-50 text-teal-800 border-teal-200'
+                      : statusInfo.tone === 'brand'
+                      ? 'bg-[#FAF4EC] text-[#7B5B3A] border-[#E2D5C7]'
+                      : statusInfo.tone === 'warning'
+                      ? 'bg-amber-50 text-amber-800 border-amber-300'
+                      : statusInfo.tone === 'danger'
+                      ? 'bg-red-50 text-red-700 border-red-200'
+                      : 'bg-[#F4F4F5] text-[#2C1D13] border-[#E4E4E7]';
 
                   return (
                     <div
@@ -298,7 +356,7 @@ export default function CustomerAccountPage() {
                       {/* Order Header */}
                       <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#E2D5C7]">
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-mono font-bold text-sm text-[#2C1D13]">
                               {order.order_number}
                             </span>
@@ -306,10 +364,16 @@ export default function CustomerAccountPage() {
                               className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${
                                 isPaid
                                   ? 'bg-[#E8F5E9] text-[#2E7D32]'
+                                  : isPaymentFailed
+                                  ? 'bg-red-50 text-red-700'
                                   : 'bg-[#FFF3E0] text-[#E65100]'
                               }`}
                             >
-                              {isPaid ? 'Paid via Razorpay' : 'Payment Pending'}
+                              {isPaid
+                                ? 'Paid via Razorpay'
+                                : isPaymentFailed
+                                ? 'Payment Failed'
+                                : 'Payment Pending'}
                             </span>
                           </div>
                           <p className="text-xs text-[#8C7B6B] mt-0.5">Placed on {dateFormatted}</p>
@@ -319,8 +383,8 @@ export default function CustomerAccountPage() {
                           <div className="text-base sm:text-lg font-bold text-[#2C1D13]">
                             {formatPrice(order.total_amount)}
                           </div>
-                          <span className="text-[11px] font-semibold text-[#7B5B3A] uppercase tracking-wider">
-                            Status: {order.order_status}
+                          <span className={`inline-block mt-1 px-2 py-0.5 rounded-full border text-[10.5px] font-bold uppercase tracking-wider ${statusPillClass}`}>
+                            {statusInfo.badgeText}
                           </span>
                         </div>
                       </div>

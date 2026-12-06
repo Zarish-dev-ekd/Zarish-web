@@ -1234,10 +1234,18 @@ export default function AdminOrdersPage() {
                         </div>
                         <span
                           className={`inline-block px-2 py-0.5 text-[10px] font-bold rounded uppercase mt-0.5 ${
-                            isPaid ? 'bg-[#E8F5E9] text-[#2E7D32]' : 'bg-[#FFF3E0] text-[#E65100]'
+                            isPaid
+                              ? 'bg-[#E8F5E9] text-[#2E7D32]'
+                              : order.payment_status?.toLowerCase() === 'failed'
+                              ? 'bg-red-50 text-red-700'
+                              : 'bg-[#FFF3E0] text-[#E65100]'
                           }`}
                         >
-                          {isPaid ? 'Paid' : 'Pending'}
+                          {isPaid
+                            ? 'Paid'
+                            : order.payment_status?.toLowerCase() === 'failed'
+                            ? 'Failed'
+                            : 'Pending'}
                         </span>
                         {!isPaid && order.razorpay_order_id && (
                           <button
@@ -1668,10 +1676,18 @@ export default function AdminOrdersPage() {
                           <div className="flex flex-col items-start gap-1">
                             <span
                               className={`inline-block px-2 py-0.5 text-[11px] font-semibold rounded uppercase ${
-                                isPaid ? 'bg-[#E8F5E9] text-[#2E7D32]' : 'bg-[#FFF3E0] text-[#E65100]'
+                                isPaid
+                                  ? 'bg-[#E8F5E9] text-[#2E7D32]'
+                                  : order.payment_status?.toLowerCase() === 'failed'
+                                  ? 'bg-red-50 text-red-700'
+                                  : 'bg-[#FFF3E0] text-[#E65100]'
                               }`}
                             >
-                              {isPaid ? 'Paid' : 'Pending'}
+                              {isPaid
+                                ? 'Paid'
+                                : order.payment_status?.toLowerCase() === 'failed'
+                                ? 'Failed'
+                                : 'Pending'}
                             </span>
                             {!isPaid && order.razorpay_order_id && (
                               <button

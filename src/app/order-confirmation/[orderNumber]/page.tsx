@@ -3,6 +3,7 @@
 import { use, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
+import { getCustomerOrderStatusInfo } from '@/lib/order-item-display';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 
@@ -113,9 +114,18 @@ export default function OrderConfirmationPage({ params }: OrderConfirmationPageP
         : shippingAddress.deliveryMethod
       : null;
 
+  const statusInfo = orderData ? getCustomerOrderStatusInfo(orderData) : null;
+  const isUnpaidPending = statusInfo?.key === 'payment_pending';
+  const isPaymentFailedOrCancelled =
+    statusInfo?.key === 'payment_failed' || statusInfo?.key === 'cancelled';
+
   const paymentDisplay =
     orderData?.payment_method === 'cod'
       ? 'Cash on Delivery (Pending)'
+      : statusInfo?.key === 'payment_failed'
+      ? 'Online Payment (Failed)'
+      : statusInfo?.key === 'payment_pending'
+      ? 'Online Payment (Pending)'
       : 'Online Payment (Verified)';
 
   return (
@@ -124,22 +134,42 @@ export default function OrderConfirmationPage({ params }: OrderConfirmationPageP
 
       <main className="flex-1 max-w-[800px] w-full mx-auto px-4 sm:px-6 py-12 sm:py-20 text-center">
         <div className="bg-white rounded-3xl p-8 sm:p-14 border border-[#E2D5C7]/80 shadow-[0_8px_30px_rgba(44,29,19,0.06)]">
-          {/* Success Checkmark Badge */}
-          <div className="w-16 h-16 sm:w-20 sm:h-20 mx-auto rounded-full bg-[#EBF8F2] text-[#0E7064] flex items-center justify-center text-3xl font-bold mb-6 shadow-inner">
-            ✓
+          {/* Status Icon Badge */}
+          <div
+            className={`w-16 h-16 sm:w-20 sm:h-20 mx-auto rounded-full flex items-center justify-center text-3xl font-bold mb-6 shadow-inner ${
+              isPaymentFailedOrCancelled
+                ? 'bg-red-50 text-red-600'
+                : isUnpaidPending
+                ? 'bg-amber-50 text-amber-600'
+                : 'bg-[#EBF8F2] text-[#0E7064]'
+            }`}
+          >
+            {isPaymentFailedOrCancelled ? '✕' : isUnpaidPending ? '!' : '✓'}
           </div>
 
           <p className="text-xs font-bold tracking-[0.2em] text-[#7B5B3A] uppercase mb-2">
-            Order Confirmed
+            {statusInfo ? statusInfo.badgeText : 'Order Confirmed'}
           </p>
 
           <h1 className="font-display text-2xl sm:text-4xl font-bold text-[#2C1D13] mb-4">
-            Thank You for Your Order!
+            {isPaymentFailedOrCancelled
+              ? statusInfo?.key === 'cancelled'
+                ? 'Order Cancelled'
+                : 'Payment Could Not Be Completed'
+              : isUnpaidPending
+              ? 'Payment Confirmation Pending'
+              : 'Thank You for Your Order!'}
           </h1>
 
           <p className="text-xs sm:text-sm text-[#6B5744] max-w-md mx-auto leading-relaxed mb-6">
-            Your garment is being carefully prepared for you. We have emailed your receipt and tracking details to{' '}
-            <strong className="text-[#2C1D13]">{orderData?.customer_email || 'your email'}</strong>.
+            {isPaymentFailedOrCancelled || isUnpaidPending ? (
+              statusInfo?.message
+            ) : (
+              <>
+                Your garment is being carefully prepared for you. We have emailed your receipt and tracking details to{' '}
+                <strong className="text-[#2C1D13]">{orderData?.customer_email || 'your email'}</strong>.
+              </>
+            )}
           </p>
 
           {/* Order Details Card */}
@@ -160,10 +190,12 @@ export default function OrderConfirmationPage({ params }: OrderConfirmationPageP
               <span className="text-[#8C7B6B]">Payment Method:</span>
               <span className="font-semibold text-[#2C1D13]">{paymentDisplay}</span>
             </div>
-            <div className="flex justify-between items-center text-xs sm:text-sm">
-              <span className="text-[#8C7B6B]">Delivery Estimate:</span>
-              <span className="font-semibold text-[#0E7064]">{deliveryEstimate}</span>
-            </div>
+            {(!statusInfo || statusInfo.showExpectedDate) && (
+              <div className="flex justify-between items-center text-xs sm:text-sm">
+                <span className="text-[#8C7B6B]">Delivery Estimate:</span>
+                <span className="font-semibold text-[#0E7064]">{deliveryEstimate}</span>
+              </div>
+            )}
           </div>
 
           {/* Action CTAs */}

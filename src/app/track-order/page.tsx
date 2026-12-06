@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, useCallback, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
 import { formatPrice } from '@/lib/utils';
-import { getOrderItemColor } from '@/lib/order-item-display';
+import { getCustomerOrderStatusInfo, getOrderItemColor } from '@/lib/order-item-display';
 import type { Order } from '@/lib/types';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
@@ -21,6 +21,7 @@ function TrackOrderContent() {
   const [user, setUser] = useState<any>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   // Guest lookup state
   const [guestOrderNumber, setGuestOrderNumber] = useState(queryOrderNumber);
@@ -52,7 +53,10 @@ function TrackOrderContent() {
         // 1. If a specific order is requested via URL query, fetch via secure server API
         if (queryOrderNumber && queryOrderNumber.trim()) {
           try {
-            const res = await fetch(`/api/track-order?orderNumber=${encodeURIComponent(queryOrderNumber.trim())}`);
+            const res = await fetch(
+              `/api/track-order?orderNumber=${encodeURIComponent(queryOrderNumber.trim())}`,
+              { cache: 'no-store' }
+            );
             const data = await res.json();
             if (!isCancelled && res.ok && data.success && data.order) {
               resolvedOrder = data.order as Order;
@@ -99,6 +103,89 @@ function TrackOrderContent() {
     };
   }, [supabase, queryOrderNumber]);
 
+  const refreshOrderStatus = useCallback(
+    async (orderNumberToRefresh: string, showSpinner = false) => {
+      if (!orderNumberToRefresh) return;
+      if (showSpinner) setRefreshing(true);
+      try {
+        const res = await fetch(
+          `/api/track-order?orderNumber=${encodeURIComponent(orderNumberToRefresh)}`,
+          { cache: 'no-store' }
+        );
+        if (!res.ok) return;
+        const json = await res.json();
+        if (json?.success && json.order) {
+          const updated = json.order as Order;
+          setSelectedOrder((prev) => (prev && prev.id === updated.id ? updated : prev));
+          setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+        }
+      } catch {
+        // Ignore transient network hiccups
+      } finally {
+        if (showSpinner) setRefreshing(false);
+      }
+    },
+    []
+  );
+
+  // Live instant updates when Admin changes status or adds tracking:
+  // 1) Supabase Realtime WebSocket (0 Vercel CPU, instant for authenticated sessions)
+  // 2) Tab focus/visibility refresh + polite 30s fallback for active guest lookups
+  useEffect(() => {
+    if (!selectedOrder?.id || !selectedOrder?.order_number) return;
+    const orderId = selectedOrder.id;
+    const orderNumber = selectedOrder.order_number;
+    const normStatus = (selectedOrder.order_status || '').toLowerCase();
+    const isTerminal = normStatus === 'delivered' || normStatus === 'cancelled';
+
+    const channel = supabase
+      .channel(`track_order_${orderId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'orders',
+          filter: `id=eq.${orderId}`,
+        },
+        (payload) => {
+          const nextRow = payload.new as Partial<Order>;
+          if (nextRow) {
+            setSelectedOrder((prev) => (prev && prev.id === orderId ? { ...prev, ...nextRow } : prev));
+            setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...nextRow } : o)));
+          }
+          refreshOrderStatus(orderNumber, false);
+        }
+      )
+      .subscribe();
+
+    const handleReturnToTab = () => {
+      if (document.visibilityState === 'visible') {
+        refreshOrderStatus(orderNumber, false);
+      }
+    };
+
+    window.addEventListener('focus', handleReturnToTab);
+    document.addEventListener('visibilitychange', handleReturnToTab);
+
+    const pollTimer = !isTerminal
+      ? window.setInterval(() => {
+          if (document.visibilityState === 'visible') {
+            refreshOrderStatus(orderNumber, false);
+          }
+        }, 30000)
+      : null;
+
+    return () => {
+      supabase.removeChannel(channel);
+      window.removeEventListener('focus', handleReturnToTab);
+      document.removeEventListener('visibilitychange', handleReturnToTab);
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+      }
+    };
+  }, [selectedOrder?.id, selectedOrder?.order_number, selectedOrder?.order_status, supabase, refreshOrderStatus]);
+
   // Handle Guest Lookup submit
   const handleGuestLookup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,7 +198,10 @@ function TrackOrderContent() {
     setGuestError(null);
 
     try {
-      const res = await fetch(`/api/track-order?orderNumber=${encodeURIComponent(guestOrderNumber.trim())}`);
+      const res = await fetch(
+        `/api/track-order?orderNumber=${encodeURIComponent(guestOrderNumber.trim())}`,
+        { cache: 'no-store' }
+      );
       const json = await res.json();
 
       if (!res.ok || !json.success || !json.order) {
@@ -159,12 +249,15 @@ function TrackOrderContent() {
   };
 
   // Helper to calculate expected date based on chosen delivery method
-  const getExpectedDate = (createdAt: string, status: string, deliveryTime?: string) => {
+  const getExpectedDate = (order: Order, statusInfo: ReturnType<typeof getCustomerOrderStatusInfo>, deliveryTime?: string) => {
+    if (statusInfo.key === 'payment_pending') return 'Awaiting Payment Confirmation';
+    if (statusInfo.key === 'payment_failed') return 'Payment Failed — Order Not Confirmed';
+    if (statusInfo.key === 'cancelled') return 'Order Cancelled';
+    if (statusInfo.key === 'delivered') {
+      return `Delivered on ${formatDate(order.updated_at || order.created_at)}`;
+    }
     try {
-      const orderDate = new Date(createdAt);
-      if (status === 'delivered') {
-        return `Delivered on ${formatDate(createdAt)}`;
-      }
+      const orderDate = new Date(order.created_at);
       let daysToAdd = 5;
       if (deliveryTime) {
         const numbers = deliveryTime.match(/\d+/g);
@@ -177,51 +270,6 @@ function TrackOrderContent() {
       return `Expected by ${formatDate(expected.toISOString())}`;
     } catch {
       return 'Expected in 3-5 business days';
-    }
-  };
-
-  // Status human-readable copy and checkmark
-  const getStatusDetails = (status: string, trackingNumber?: string | null) => {
-    switch (status?.toLowerCase()) {
-      case 'delivered':
-        return {
-          title: 'Delivered',
-          message: 'Package delivered to your doorstep. Thank you for choosing ZARISH.',
-          color: '#16A34A',
-          bgColor: '#F0FDF4',
-        };
-      case 'shipped':
-        return {
-          title: 'Shipped',
-          message: trackingNumber
-            ? `Your order has been dispatched. Tracking number: ${trackingNumber}`
-            : 'Your order has been dispatched and is currently on its way to you.',
-          color: '#0E7064',
-          bgColor: '#F0FDFA',
-        };
-      case 'processing':
-        return {
-          title: 'In Production',
-          message: 'Your garment is being carefully prepared for you.',
-          color: '#7B5B3A',
-          bgColor: '#FAF6F0',
-        };
-      case 'cancelled':
-        return {
-          title: 'Cancelled',
-          message: 'This order has been cancelled.',
-          color: '#DC2626',
-          bgColor: '#FEF2F2',
-        };
-      case 'confirmed':
-      case 'placed':
-      default:
-        return {
-          title: 'Confirmed',
-          message: "We're preparing these items for shipping.",
-          color: '#2C1D13',
-          bgColor: '#F9F6F0',
-        };
     }
   };
 
@@ -366,30 +414,64 @@ function TrackOrderContent() {
               </div>
             )}
 
-            {/* ── 1. Top Header: Back Arrow, Order #, Status Date ── */}
-            <div className="flex items-start justify-between">
-              <div className="flex items-start gap-3">
-                <button
-                  type="button"
-                  onClick={() => router.push(user ? '/account' : '/')}
-                  className="mt-1 text-[#2C1D13] hover:text-[#7B5B3A] transition-colors cursor-pointer"
-                  aria-label="Go back"
-                >
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <line x1="19" y1="12" x2="5" y2="12" />
-                    <polyline points="12 19 5 12 12 5" />
-                  </svg>
-                </button>
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-bold text-[#111111] tracking-tight">
-                    Order {selectedOrder.order_number}
-                  </h1>
-                  <p className="text-xs sm:text-sm text-[#71717A] mt-0.5 font-normal">
-                    {getStatusDetails(selectedOrder.order_status).title} {formatDate(selectedOrder.created_at)}
-                  </p>
+            {/* ── 1. Top Header: Back Arrow, Order #, Exact Status & Refresh ── */}
+            {(() => {
+              const headerStatus = getCustomerOrderStatusInfo(selectedOrder);
+              const badgeClass =
+                headerStatus.tone === 'success'
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : headerStatus.tone === 'teal'
+                  ? 'bg-teal-50 text-teal-800 border-teal-200'
+                  : headerStatus.tone === 'brand'
+                  ? 'bg-[#FAF4EC] text-[#7B5B3A] border-[#E2D5C7]'
+                  : headerStatus.tone === 'warning'
+                  ? 'bg-amber-50 text-amber-800 border-amber-300'
+                  : headerStatus.tone === 'danger'
+                  ? 'bg-red-50 text-red-700 border-red-200'
+                  : 'bg-[#F4F4F5] text-[#2C1D13] border-[#E4E4E7]';
+
+              return (
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => router.push(user ? '/account' : '/')}
+                      className="mt-1 text-[#2C1D13] hover:text-[#7B5B3A] transition-colors cursor-pointer shrink-0"
+                      aria-label="Go back"
+                    >
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <line x1="19" y1="12" x2="5" y2="12" />
+                        <polyline points="12 19 5 12 12 5" />
+                      </svg>
+                    </button>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h1 className="text-xl sm:text-2xl font-bold text-[#111111] tracking-tight">
+                          Order {selectedOrder.order_number}
+                        </h1>
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold border ${badgeClass}`}>
+                          {headerStatus.badgeText}
+                        </span>
+                      </div>
+                      <p className="text-xs sm:text-sm text-[#71717A] mt-0.5 font-normal">
+                        {headerStatus.title} • Updated {formatDate(selectedOrder.updated_at || selectedOrder.created_at)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={refreshing}
+                    onClick={() => refreshOrderStatus(selectedOrder.order_number, true)}
+                    className="shrink-0 mt-0.5 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E2D5C7] bg-white text-[#5C4A3C] hover:text-[#2C1D13] hover:bg-[#FAF8F5] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    title="Refresh live order status"
+                  >
+                    <span>{refreshing ? '⏳' : '↻'}</span>
+                    <span className="hidden sm:inline">{refreshing ? 'Checking...' : 'Refresh'}</span>
+                  </button>
                 </div>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* ── 2. Full-Width "Buy again" Action Button ── */}
             <div>
@@ -401,32 +483,98 @@ function TrackOrderContent() {
               </Link>
             </div>
 
-            {/* ── 3. Shipment Status Card (Expected by & Checkmark) ── */}
+            {/* ── 3. Live Shipment & Payment Status Card (Synced 1-to-1 with Admin) ── */}
             {(() => {
-              const statusInfo = getStatusDetails(selectedOrder.order_status, selectedOrder.tracking_number);
+              const statusInfo = getCustomerOrderStatusInfo(selectedOrder);
+              const steps = ['Confirmed', 'Processing', 'Shipped', 'Delivered'];
+              const iconBg =
+                statusInfo.tone === 'success'
+                  ? 'bg-emerald-600 text-white'
+                  : statusInfo.tone === 'teal'
+                  ? 'bg-[#0E7064] text-white'
+                  : statusInfo.tone === 'brand'
+                  ? 'bg-[#7B5B3A] text-white'
+                  : statusInfo.tone === 'warning'
+                  ? 'bg-amber-500 text-white'
+                  : statusInfo.tone === 'danger'
+                  ? 'bg-red-600 text-white'
+                  : 'bg-[#111111] text-white';
+
+              const cardBorder =
+                statusInfo.tone === 'warning'
+                  ? 'border-amber-300 bg-amber-50/40'
+                  : statusInfo.tone === 'danger'
+                  ? 'border-red-200 bg-red-50/30'
+                  : 'border-[#E5E7EB] bg-white';
+
               return (
-                <div className="bg-white rounded-2xl p-5 sm:p-6 border border-[#E5E7EB] shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+                <div className={`rounded-2xl p-5 sm:p-6 border shadow-[0_1px_3px_rgba(0,0,0,0.03)] ${cardBorder}`}>
                   <h2 className="text-base sm:text-lg font-bold text-[#111111] tracking-tight mb-4">
                     {getExpectedDate(
-                      selectedOrder.created_at,
-                      selectedOrder.order_status,
+                      selectedOrder,
+                      statusInfo,
                       selectedOrder.shipping_address?.deliveryTime || selectedOrder.shipping_address?.deliveryMethodTitle
                     )}
                   </h2>
 
-                  <div className="flex items-start gap-3">
-                    <div className="w-5 h-5 rounded-full bg-[#111111] text-white flex items-center justify-center text-xs shrink-0 mt-0.5">
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="20 6 9 17 4 12" />
-                      </svg>
+                  {/* 4-Step Live Progress Bar for Active Paid/Confirmed Orders */}
+                  {statusInfo.stepIndex >= 0 && (
+                    <div className="mb-5">
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {steps.map((label, idx) => {
+                          const completed = idx <= statusInfo.stepIndex;
+                          const isCurrent = idx === statusInfo.stepIndex;
+                          return (
+                            <div key={label} className="flex flex-col items-start">
+                              <div
+                                className={`h-1.5 w-full rounded-full transition-colors ${
+                                  completed ? 'bg-[#2C1D13]' : 'bg-[#E5E7EB]'
+                                }`}
+                              />
+                              <span
+                                className={`text-[10.5px] sm:text-[11px] mt-1.5 leading-tight ${
+                                  isCurrent
+                                    ? 'font-bold text-[#111111]'
+                                    : completed
+                                    ? 'font-semibold text-[#5C4A3C]'
+                                    : 'text-[#A1A1AA]'
+                                }`}
+                              >
+                                {label}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div className="flex-1">
+                  )}
+
+                  <div className="flex items-start gap-3">
+                    <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5 ${iconBg}`}>
+                      {statusInfo.tone === 'warning' ? (
+                        '!'
+                      ) : statusInfo.tone === 'danger' ? (
+                        '✕'
+                      ) : (
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
                       <h3 className="text-sm font-bold text-[#111111]">
-                        {statusInfo.title}
+                        {statusInfo.badgeText}
                       </h3>
                       <p className="text-xs sm:text-sm text-[#52525B] leading-relaxed mt-0.5">
                         {statusInfo.message}
                       </p>
+
+                      {selectedOrder.tracking_number && (
+                        <div className="mt-2.5 inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#FAF6F0] border border-[#E2D5C7] text-xs font-mono text-[#2C1D13]">
+                          <span className="font-sans text-[11px] text-[#7A6F66]">AWB:</span>
+                          <strong>{selectedOrder.tracking_number}</strong>
+                        </div>
+                      )}
 
                       {/* Live Courier Tracking Link Button */}
                       {(() => {
@@ -455,7 +603,7 @@ function TrackOrderContent() {
                       })()}
 
                       <p className="text-xs text-[#A1A1AA] mt-2">
-                        {formatDate(selectedOrder.updated_at || selectedOrder.created_at)}
+                        Last updated {formatDate(selectedOrder.updated_at || selectedOrder.created_at)}
                       </p>
                     </div>
                   </div>
@@ -513,51 +661,70 @@ function TrackOrderContent() {
               )}
 
               {/* Price Breakdown */}
-              <div className="pt-3 border-t border-[#F3F4F6] space-y-2 text-sm">
-                <div className="flex items-center justify-between text-[#3F3F46]">
-                  <span>Subtotal</span>
-                  <span className="font-medium text-[#111111]">
-                    {formatPrice(
-                      Number(selectedOrder.total_amount) + Number(selectedOrder.discount_amount || 0)
-                    )}
-                  </span>
-                </div>
+              {(() => {
+                const rawShippingFee =
+                  selectedOrder.shipping_address?.deliveryFee !== undefined &&
+                  selectedOrder.shipping_address?.deliveryFee !== null
+                    ? Number(selectedOrder.shipping_address.deliveryFee)
+                    : selectedOrder.shipping_address?.state?.toLowerCase() === 'kerala'
+                    ? 0
+                    : 50;
+                const itemsSum = (selectedOrder.items || []).reduce(
+                  (sum, it) => sum + Number(it.total_price || 0),
+                  0
+                );
+                const resolvedSubtotal =
+                  itemsSum > 0
+                    ? itemsSum
+                    : Math.max(
+                        0,
+                        Number(selectedOrder.total_amount) +
+                          Number(selectedOrder.discount_amount || 0) -
+                          rawShippingFee
+                      );
 
-                <div className="flex items-center justify-between text-[#3F3F46]">
-                  <div>
-                    <span>Shipping</span>
-                    {selectedOrder.shipping_address?.deliveryMethodTitle && (
-                      <span className="block text-[11px] text-[#71717A]">
-                        {selectedOrder.shipping_address.deliveryMethodTitle}
+                return (
+                  <div className="pt-3 border-t border-[#F3F4F6] space-y-2 text-sm">
+                    <div className="flex items-center justify-between text-[#3F3F46]">
+                      <span>Subtotal</span>
+                      <span className="font-medium text-[#111111]">
+                        {formatPrice(resolvedSubtotal)}
                       </span>
-                    )}
-                  </div>
-                  <span className="font-medium text-[#111111]">
-                    {selectedOrder.shipping_address?.deliveryFee === 0 ||
-                    (!selectedOrder.shipping_address?.deliveryFee &&
-                      selectedOrder.shipping_address?.state?.toLowerCase() === 'kerala')
-                      ? 'Free'
-                      : formatPrice(selectedOrder.shipping_address?.deliveryFee || 50)}
-                  </span>
-                </div>
+                    </div>
 
-                {selectedOrder.discount_amount && Number(selectedOrder.discount_amount) > 0 ? (
-                  <div className="flex items-center justify-between text-[#059669]">
-                    <span>Discount {selectedOrder.coupon_code ? `(${selectedOrder.coupon_code})` : ''}</span>
-                    <span>-{formatPrice(selectedOrder.discount_amount)}</span>
-                  </div>
-                ) : null}
+                    <div className="flex items-center justify-between text-[#3F3F46]">
+                      <div>
+                        <span>Shipping</span>
+                        {selectedOrder.shipping_address?.deliveryMethodTitle && (
+                          <span className="block text-[11px] text-[#71717A]">
+                            {selectedOrder.shipping_address.deliveryMethodTitle}
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-medium text-[#111111]">
+                        {rawShippingFee === 0 ? 'Free' : formatPrice(rawShippingFee)}
+                      </span>
+                    </div>
 
-                <div className="flex items-baseline justify-between pt-2 border-t border-[#F3F4F6]">
-                  <span className="text-base font-bold text-[#111111]">Total</span>
-                  <div className="text-right">
-                    <span className="text-xs text-[#71717A] mr-1">INR</span>
-                    <span className="text-lg font-bold text-[#111111]">
-                      {formatPrice(selectedOrder.total_amount)}
-                    </span>
+                    {selectedOrder.discount_amount && Number(selectedOrder.discount_amount) > 0 ? (
+                      <div className="flex items-center justify-between text-[#059669]">
+                        <span>Discount {selectedOrder.coupon_code ? `(${selectedOrder.coupon_code})` : ''}</span>
+                        <span>-{formatPrice(selectedOrder.discount_amount)}</span>
+                      </div>
+                    ) : null}
+
+                    <div className="flex items-baseline justify-between pt-2 border-t border-[#F3F4F6]">
+                      <span className="text-base font-bold text-[#111111]">Total</span>
+                      <div className="text-right">
+                        <span className="text-xs text-[#71717A] mr-1">INR</span>
+                        <span className="text-lg font-bold text-[#111111]">
+                          {formatPrice(selectedOrder.total_amount)}
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
+                );
+              })()}
             </div>
 
             {/* ── 5. Contact & Shipping Address Card ── */}

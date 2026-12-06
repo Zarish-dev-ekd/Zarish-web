@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
     if (!isAlreadyPaid && order.razorpay_order_id) {
       try {
         const reconciled = await reconcilePendingOrderWithRazorpay({ orderId: order.id });
-        if (reconciled.paid) {
+        if (reconciled.paid || reconciled.status === 'failed_on_razorpay') {
           const { data: refreshed } = await supabase
             .from('orders')
             .select(`
