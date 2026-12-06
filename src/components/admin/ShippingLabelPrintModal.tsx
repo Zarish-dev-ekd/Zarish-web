@@ -775,20 +775,16 @@ function ShippingLabelThermalContent({
       ? 'DTDC Express'
       : 'India Post Parcel');
 
-  // Remove duration mentions like "(3-5 days)", "(3-5 Days)", "- 3-5 days"
+  // Remove ALL bracketed delivery dates / durations, e.g. "(Tue, 8 Dec–Wed, 9 Dec)", "(3-5 days)"
   const courierTitle = rawCourierTitle
-    .replace(/\s*\([^)]*(?:day|days|date|business|working|approx|hrs|hours)[^)]*\)/gi, '')
+    .replace(/\s*\([^)]*\)/g, '')
     .replace(/\s*-\s*\d+[\s\d\-–—]*(?:days|working days|business days)/gi, '')
     .replace(/\s*\b\d+\s*-\s*\d+\s*(?:days|day)\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
     .trim();
 
   const customerPhone = addr.phone || order.customer_phone || '';
   const customerName = addr.fullName || order.customer_name || 'Valued Customer';
-  const orderDate = new Date(order.created_at).toLocaleDateString('en-IN', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
 
   const barcodeValue = (order.tracking_number || order.order_number || '').trim();
   const isPaid = isConfirmedPaidOrder(order);
@@ -802,31 +798,34 @@ function ShippingLabelThermalContent({
         </div>
       )}
 
-      {/* ── 1. HEADER & FROM ADDRESS (EXACT ZARISH BRAND BLOCK + COURIER) ── */}
-      <div className="border-b-2 border-black pb-2 flex items-start justify-between gap-2">
-        <div className="text-black leading-[1.26]" style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}>
+      {/* ── 1. HEADER & FROM ADDRESS (ZARISH BRAND BLOCK + COURIER) ── */}
+      <div className="border-b-2 border-black pb-2 flex items-start justify-between gap-3">
+        <div
+          className="flex-1 min-w-0 text-black leading-[1.3]"
+          style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
+        >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/logo-zarish-black.png"
             alt="ZARISH BY NEHALA MUFEED"
-            className="h-[32px] w-auto object-contain block mb-1 ml-1"
+            className="h-[38px] w-auto max-w-[150px] object-contain object-left block mb-1.5"
           />
-          <div className="text-[10px] font-semibold text-black space-y-0">
+          <div className="text-[10px] font-semibold text-black">
             <div>{senderInfo?.address || DEFAULT_SHIPPING_SENDER_INFO.address}</div>
-            <div>Customer Id - {senderInfo?.customerId || DEFAULT_SHIPPING_SENDER_INFO.customerId}</div>
-            <div>{senderInfo?.accountInfo || DEFAULT_SHIPPING_SENDER_INFO.accountInfo}</div>
-            <div>9562292945</div>
+            {(senderInfo?.accountInfo || DEFAULT_SHIPPING_SENDER_INFO.accountInfo) && (
+              <div>{senderInfo?.accountInfo || DEFAULT_SHIPPING_SENDER_INFO.accountInfo}</div>
+            )}
+            <div>{senderInfo?.phone || DEFAULT_SHIPPING_SENDER_INFO.phone}</div>
           </div>
         </div>
 
-        <div className="text-right flex flex-col items-end shrink-0">
-          <span className="inline-block px-2 py-0.5 rounded-xs bg-black text-white font-black text-[9px] uppercase tracking-wider">
+        <div className="text-right flex flex-col items-end max-w-[48%]">
+          <span className="inline-block px-2 py-1 rounded-xs bg-black text-white font-black text-[9.5px] uppercase tracking-wider leading-tight text-right">
             {courierTitle}
           </span>
-          <span className="text-[11.5px] font-mono font-black text-black tracking-tight mt-1">
+          <span className="text-[12px] font-mono font-black text-black tracking-tight mt-1.5">
             #{order.order_number}
           </span>
-          <span className="text-[8.5px] text-gray-700 font-mono">{orderDate}</span>
         </div>
       </div>
 
@@ -888,9 +887,8 @@ function ShippingLabelThermalContent({
 
       {/* ── 4. PACKED ITEMS (GARMENT PHOTO, SIZE, COLOR & QTY) ── */}
       <div className="border-b border-black py-1.5 flex-1 min-h-0 flex flex-col justify-start">
-        <div className="text-[8px] font-black uppercase tracking-wider text-gray-700 mb-1 flex items-center justify-between">
-          <span>PACKED ITEMS (VERIFY CONTENTS):</span>
-          <span className="text-[7.5px] font-normal text-gray-500">Box Contents &bull; Prices Hidden</span>
+        <div className="text-[8px] font-black uppercase tracking-wider text-gray-700 mb-1">
+          PACKED ITEMS:
         </div>
 
         <div className="space-y-1 overflow-hidden">
@@ -914,11 +912,9 @@ function ShippingLabelThermalContent({
                           SIZE: {it.size}
                         </span>
                       )}
-                      {itemColor && (
-                        <span className="font-bold px-1.5 py-0.2 rounded-2xs bg-gray-200 text-black border border-gray-300 text-[8px]">
-                          COLOR: {itemColor}
-                        </span>
-                      )}
+                      <span className="font-bold px-1.5 py-0.2 rounded-2xs bg-gray-200 text-black border border-gray-400 text-[8px] uppercase">
+                        COLOR: {itemColor || 'Single Colour'}
+                      </span>
                       {itemCode && (
                         <span className="font-mono font-bold px-1.5 py-0.2 rounded-2xs bg-white text-black border border-black text-[8px]">
                           CODE: {itemCode}
@@ -997,20 +993,16 @@ function ShippingLabelRowContent({
       ? 'DTDC Express'
       : 'India Post Parcel');
 
-  // Remove duration mentions like "(3-5 days)", "(3-5 Days)", "- 3-5 days"
+  // Remove ALL bracketed delivery dates / durations
   const courierTitle = rawCourierTitle
-    .replace(/\s*\([^)]*(?:day|days|date|business|working|approx|hrs|hours)[^)]*\)/gi, '')
+    .replace(/\s*\([^)]*\)/g, '')
     .replace(/\s*-\s*\d+[\s\d\-–—]*(?:days|working days|business days)/gi, '')
     .replace(/\s*\b\d+\s*-\s*\d+\s*(?:days|day)\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
     .trim();
 
   const customerPhone = addr.phone || order.customer_phone || '';
   const customerName = addr.fullName || order.customer_name || 'Valued Customer';
-  const orderDate = new Date(order.created_at).toLocaleDateString('en-IN', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
   const isPaid = isConfirmedPaidOrder(order);
 
   return (
@@ -1044,7 +1036,7 @@ function ShippingLabelRowContent({
           )}
 
           <div className="text-[9px] text-gray-500 font-mono mt-3 pt-2 border-t border-gray-100">
-            {orderDate} &middot; ZARISH
+            ZARISH
           </div>
         </div>
       </div>
@@ -1060,13 +1052,10 @@ function ShippingLabelRowContent({
           />
           <div className="text-[9.5px] font-semibold text-black space-y-0">
             <div>{senderInfo?.address || DEFAULT_SHIPPING_SENDER_INFO.address}</div>
-            {senderInfo?.customerId && (
-              <div>Customer Id - {senderInfo.customerId}</div>
-            )}
             {senderInfo?.accountInfo && (
               <div>{senderInfo.accountInfo}</div>
             )}
-            <div>9562292945</div>
+            <div>{senderInfo?.phone || DEFAULT_SHIPPING_SENDER_INFO.phone}</div>
           </div>
         </div>
       </div>
@@ -1111,9 +1100,8 @@ function ShippingLabelRowContent({
       {/* 4. PACKED ITEMS (Right Column ~24%) */}
       <div className="w-[24%] pl-3.5 flex flex-col justify-start shrink-0 box-border">
         <div>
-          <div className="text-[9px] font-bold uppercase tracking-wider text-gray-700 pb-1 border-b border-gray-200 flex items-center justify-between">
-            <span>PACKED ITEMS</span>
-            <span className="text-[8px] font-normal text-gray-500">Box Contents</span>
+          <div className="text-[9px] font-bold uppercase tracking-wider text-gray-700 pb-1 border-b border-gray-200">
+            PACKED ITEMS
           </div>
 
           <div className="space-y-1.5 mt-1.5">
@@ -1156,11 +1144,9 @@ function ShippingLabelRowContent({
                             {it.size}
                           </span>
                         )}
-                        {itemColor && (
-                          <span className="font-bold px-1.5 py-0.5 rounded bg-gray-200 text-black border border-gray-300 text-[8px]">
-                            {itemColor}
-                          </span>
-                        )}
+                        <span className="font-bold px-1.5 py-0.5 rounded bg-gray-200 text-black border border-gray-300 text-[8px] uppercase">
+                          COLOR: {itemColor || 'Single Colour'}
+                        </span>
                         {itemCode && (
                           <span className="font-bold px-1.5 py-0.5 rounded bg-white text-black border border-black font-mono text-[8px]">
                             CODE: {itemCode}
