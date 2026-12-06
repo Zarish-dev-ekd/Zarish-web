@@ -13,6 +13,7 @@ import ProductShareModal from './ProductShareModal';
 import { useCart } from '@/context/CartContext';
 import type { Product, SiteSettings, ProductColor } from '@/lib/types';
 import { getProductBadge } from '@/lib/badges';
+import { resolveProductImageForColor } from '@/lib/order-item-display';
 import { useStockBadgeConfig } from '@/lib/stock-badge-settings';
 
 interface ProductDetailViewProps {
@@ -253,9 +254,8 @@ export default function ProductDetailView({ product, settings, colors = [] }: Pr
 
   const handleAddToCart = () => {
     const primaryImg =
-      images.find((img) => img.role === 'primary')?.secure_url ||
+      resolveProductImageForColor(product.images, selectedColor) ||
       images[0]?.secure_url ||
-      product.images?.[0]?.secure_url ||
       null;
 
     addToCart(

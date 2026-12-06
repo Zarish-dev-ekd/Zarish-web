@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
 import { formatPrice, optimizeCloudinaryUrl } from '@/lib/utils';
+import { resolveProductImageForColor } from '@/lib/order-item-display';
 import { useCart } from '@/context/CartContext';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
@@ -794,16 +795,19 @@ function CheckoutContent() {
                 {isDirect ? (
                   <div className="py-3.5 first:pt-0 flex items-center gap-3.5">
                     <div className="w-16 h-20 rounded-lg overflow-hidden bg-[#FAF6F0] border border-[#E2D5C7] shrink-0">
-                      {directProduct!.images?.[0]?.secure_url ? (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img
-                          src={optimizeCloudinaryUrl(directProduct!.images[0].secure_url, { width: 140 })}
-                          alt={directProduct!.name}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <div className="w-full h-full bg-[#EDE4DC]" />
-                      )}
+                      {(() => {
+                        const directImgUrl = resolveProductImageForColor(directProduct!.images, colorParam);
+                        return directImgUrl ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={optimizeCloudinaryUrl(directImgUrl, { width: 140 })}
+                            alt={directProduct!.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full bg-[#EDE4DC]" />
+                        );
+                      })()}
                     </div>
                     <div className="flex-1 min-w-0">
                       <h4 className="text-xs sm:text-sm font-bold text-[#2C1D13] truncate">

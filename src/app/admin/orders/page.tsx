@@ -6,6 +6,7 @@ import { createClient } from '@/utils/supabase/client';
 import { formatPrice } from '@/lib/utils';
 import type { Order } from '@/lib/types';
 import { isDtdcShipping, isIndiaPostShipping } from '@/lib/shipping-carrier';
+import { getOrderItemColor } from '@/lib/order-item-display';
 import { IconX } from '@/components/icons';
 import ShippingLabelPrintModal from '@/components/admin/ShippingLabelPrintModal';
 import BarcodeSvg from '@/components/admin/BarcodeSvg';
@@ -1298,34 +1299,50 @@ export default function AdminOrdersPage() {
                     </div>
 
                     {/* Items Preview */}
-                    <div className="bg-[#FAF8F5] border border-[#EFEBE4] rounded-lg p-2 mb-3 text-xs">
-                      <div className="flex items-center gap-2 overflow-x-auto py-0.5">
+                    <div className="bg-[#FAF8F5] border border-[#EFEBE4] rounded-lg p-2.5 mb-3 text-xs">
+                      <div className="space-y-2">
                         {order.items && order.items.length > 0 ? (
-                          order.items.slice(0, 3).map((it) => (
-                            <div key={it.id} className="flex items-center gap-1.5 flex-shrink-0">
-                              {it.image_url ? (
-                                /* eslint-disable-next-line @next/next/no-img-element */
-                                <img
-                                  src={it.image_url}
-                                  alt=""
-                                  className="w-7 h-8 object-cover rounded-[3px] border border-[#E8E0D5]"
-                                />
-                              ) : (
-                                <div className="w-7 h-8 bg-[#E8E0D5] rounded-[3px] flex items-center justify-center text-[10px]">
-                                  👗
+                          order.items.slice(0, 4).map((it, itemIdx) => {
+                            const itemColor = getOrderItemColor(order.shipping_address, it, itemIdx);
+                            return (
+                              <div key={it.id} className="flex items-center gap-2.5">
+                                {it.image_url ? (
+                                  /* eslint-disable-next-line @next/next/no-img-element */
+                                  <img
+                                    src={it.image_url}
+                                    alt={it.product_name}
+                                    className="w-9 h-11 object-cover rounded-[4px] border border-[#E8E0D5] shrink-0 bg-white"
+                                  />
+                                ) : (
+                                  <div className="w-9 h-11 bg-[#E8E0D5] rounded-[4px] flex items-center justify-center text-xs shrink-0">
+                                    👗
+                                  </div>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <div className="font-semibold text-[12px] text-[#2C241E] leading-snug truncate">
+                                    {it.product_name}
+                                  </div>
+                                  <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[11px] text-[#5C4A3C]">
+                                    <span className="font-bold text-[#2C241E]">{it.quantity}x</span>
+                                    <span className="inline-block px-1.5 py-0.2 rounded bg-white border border-[#E2D5C7] font-semibold text-[#2C241E] text-[10.5px]">
+                                      Size: {it.size || 'Std'}
+                                    </span>
+                                    {itemColor ? (
+                                      <span className="inline-block px-1.5 py-0.2 rounded bg-[#EFE7DD] border border-[#D8C5B0] text-[#2C241E] font-bold capitalize text-[10.5px]">
+                                        Color: {itemColor}
+                                      </span>
+                                    ) : null}
+                                  </div>
                                 </div>
-                              )}
-                              <span className="text-[11px] text-[#5C4A3C]">
-                                <strong>{it.quantity}x</strong> {it.size || 'Std'}
-                              </span>
-                            </div>
-                          ))
+                              </div>
+                            );
+                          })
                         ) : (
                           <span className="text-[11px] text-[#7A6F66]">Order items</span>
                         )}
-                        {order.items && order.items.length > 3 && (
-                          <span className="text-[10px] text-[#7A6F66] font-semibold">
-                            +{order.items.length - 3} more
+                        {order.items && order.items.length > 4 && (
+                          <span className="text-[10.5px] text-[#7A6F66] font-semibold block">
+                            +{order.items.length - 4} more item(s)
                           </span>
                         )}
                       </div>
@@ -1602,21 +1619,29 @@ export default function AdminOrdersPage() {
                         <td className="px-4 py-3.5 border-b border-[#E8E0D5] align-middle">
                           <div className="max-w-[220px]">
                             {order.items && order.items.length > 0 ? (
-                              order.items.map((it) => (
-                                <div key={it.id} className="text-xs mb-1 flex items-center gap-1.5">
-                                  {it.image_url && (
-                                    /* eslint-disable-next-line @next/next/no-img-element */
-                                    <img
-                                      src={it.image_url}
-                                      alt=""
-                                      className="w-[22px] h-[26px] object-cover rounded-[3px]"
-                                    />
-                                  )}
-                                  <span>
-                                    <strong>{it.quantity}x</strong> {it.product_name} ({it.size || 'Std'})
-                                  </span>
-                                </div>
-                              ))
+                              order.items.map((it, itemIdx) => {
+                                const itemColor = getOrderItemColor(order.shipping_address, it, itemIdx);
+                                return (
+                                  <div key={it.id} className="text-xs mb-1 flex items-center gap-1.5">
+                                    {it.image_url && (
+                                      /* eslint-disable-next-line @next/next/no-img-element */
+                                      <img
+                                        src={it.image_url}
+                                        alt=""
+                                        className="w-[22px] h-[26px] object-cover rounded-[3px]"
+                                      />
+                                    )}
+                                    <span>
+                                      <strong>{it.quantity}x</strong> {it.product_name} ({it.size || 'Std'})
+                                      {itemColor ? (
+                                        <span className="ml-1 inline-block px-1.5 py-0.2 rounded bg-[#FAF4EC] border border-[#E2D5C7] text-[#2C241E] font-semibold capitalize text-[10.5px]">
+                                          {itemColor}
+                                        </span>
+                                      ) : null}
+                                    </span>
+                                  </div>
+                                );
+                              })
                             ) : (
                               <span className="text-xs text-[#7A6F66]">Order details</span>
                             )}
@@ -2174,39 +2199,49 @@ export default function AdminOrdersPage() {
                     Ordered Items ({(inspectedOrder.items || []).length})
                   </span>
                   <div className="divide-y divide-[#F0EBE1]">
-                    {(inspectedOrder.items || []).map((item) => (
-                      <div key={item.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
-                        <div className="flex items-center gap-3">
-                          {item.image_url ? (
-                            /* eslint-disable-next-line @next/next/no-img-element */
-                            <img
-                              src={item.image_url}
-                              alt=""
-                              className="w-11 h-14 object-cover rounded-md border border-[#E8E0D5] bg-[#FAF8F5]"
-                            />
-                          ) : (
-                            <div className="w-11 h-14 bg-[#FAF8F5] rounded-md border border-[#E8E0D5] flex items-center justify-center text-base">
-                              👗
-                            </div>
-                          )}
-                          <div>
-                            <div className="font-semibold text-sm text-[#2C241E]">
-                              {item.product_name}
-                            </div>
-                            <div className="text-[11px] text-[#7A6F66] mt-0.5">
-                              Size: <strong className="text-[#2C241E]">{item.size || 'Standard'}</strong>
-                            </div>
-                            <div className="text-[11px] text-[#7A6F66]">
-                              {formatPrice(item.unit_price)} × {item.quantity}
+                    {(inspectedOrder.items || []).map((item, itemIdx) => {
+                      const itemColor = getOrderItemColor(inspectedOrder.shipping_address, item, itemIdx);
+                      return (
+                        <div key={item.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                          <div className="flex items-center gap-3">
+                            {item.image_url ? (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                src={item.image_url}
+                                alt=""
+                                className="w-11 h-14 object-cover rounded-md border border-[#E8E0D5] bg-[#FAF8F5]"
+                              />
+                            ) : (
+                              <div className="w-11 h-14 bg-[#FAF8F5] rounded-md border border-[#E8E0D5] flex items-center justify-center text-base">
+                                👗
+                              </div>
+                            )}
+                            <div>
+                              <div className="font-semibold text-sm text-[#2C241E]">
+                                {item.product_name}
+                              </div>
+                              <div className="text-[11px] text-[#7A6F66] mt-0.5 flex items-center gap-2 flex-wrap">
+                                <span>
+                                  Size: <strong className="text-[#2C241E]">{item.size || 'Standard'}</strong>
+                                </span>
+                                {itemColor && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#FAF4EC] border border-[#E2D5C7] text-[#2C241E] font-semibold capitalize">
+                                    Color: {itemColor}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-[#7A6F66]">
+                                {formatPrice(item.unit_price)} × {item.quantity}
+                              </div>
                             </div>
                           </div>
-                        </div>
 
-                        <div className="text-right font-bold text-sm text-[#2C241E]">
-                          {formatPrice(item.total_price)}
+                          <div className="text-right font-bold text-sm text-[#2C241E]">
+                            {formatPrice(item.total_price)}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
 

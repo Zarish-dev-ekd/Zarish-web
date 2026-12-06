@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
 import { formatPrice } from '@/lib/utils';
+import { getOrderItemColor } from '@/lib/order-item-display';
 import { INDIAN_STATES } from '@/lib/constants';
 import type { Order } from '@/lib/types';
 import Header from '@/components/layout/Header';
@@ -327,38 +328,42 @@ export default function CustomerAccountPage() {
                       {/* Items */}
                       <div className="divide-y divide-[#E2D5C7]/50 my-4">
                         {order.items && order.items.length > 0 ? (
-                          order.items.map((item) => (
-                            <div
-                              key={item.id}
-                              className="py-3 flex items-center justify-between gap-4"
-                            >
-                              <div className="flex items-center gap-3">
-                                {item.image_url ? (
-                                  /* eslint-disable-next-line @next/next/no-img-element */
-                                  <img
-                                    src={item.image_url}
-                                    alt={item.product_name}
-                                    className="w-12 h-14 sm:w-14 sm:h-16 rounded-lg object-cover bg-[#FAF6F0]"
-                                  />
-                                ) : (
-                                  <div className="w-12 h-14 sm:w-14 sm:h-16 rounded-lg bg-[#FAF6F0] flex items-center justify-center text-xs text-[#8C7B6B]">
-                                    Garment
+                          order.items.map((item, itemIdx) => {
+                            const itemColor = getOrderItemColor(order.shipping_address, item, itemIdx);
+                            return (
+                              <div
+                                key={item.id}
+                                className="py-3 flex items-center justify-between gap-4"
+                              >
+                                <div className="flex items-center gap-3">
+                                  {item.image_url ? (
+                                    /* eslint-disable-next-line @next/next/no-img-element */
+                                    <img
+                                      src={item.image_url}
+                                      alt={item.product_name}
+                                      className="w-12 h-14 sm:w-14 sm:h-16 rounded-lg object-cover bg-[#FAF6F0]"
+                                    />
+                                  ) : (
+                                    <div className="w-12 h-14 sm:w-14 sm:h-16 rounded-lg bg-[#FAF6F0] flex items-center justify-center text-xs text-[#8C7B6B]">
+                                      Garment
+                                    </div>
+                                  )}
+                                  <div>
+                                    <h4 className="text-xs sm:text-sm font-semibold text-[#2C1D13]">
+                                      {item.product_name}
+                                    </h4>
+                                    <p className="text-[11px] text-[#8C7B6B]">
+                                      Size: {item.size || 'Standard'}
+                                      {itemColor ? ` • Color: ${itemColor}` : ''} • Qty: {item.quantity}
+                                    </p>
                                   </div>
-                                )}
-                                <div>
-                                  <h4 className="text-xs sm:text-sm font-semibold text-[#2C1D13]">
-                                    {item.product_name}
-                                  </h4>
-                                  <p className="text-[11px] text-[#8C7B6B]">
-                                    Size: {item.size || 'Standard'} • Qty: {item.quantity}
-                                  </p>
+                                </div>
+                                <div className="text-xs sm:text-sm font-semibold text-[#2C1D13]">
+                                  {formatPrice(item.total_price)}
                                 </div>
                               </div>
-                              <div className="text-xs sm:text-sm font-semibold text-[#2C1D13]">
-                                {formatPrice(item.total_price)}
-                              </div>
-                            </div>
-                          ))
+                            );
+                          })
                         ) : (
                           <p className="text-xs text-[#8C7B6B] py-2">
                             Order details registered in database.

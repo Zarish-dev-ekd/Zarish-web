@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import type { Order, ShippingAddress } from '@/lib/types';
 import type { STORE_SENDER_CONFIG } from '@/lib/indiapost';
 import BarcodeSvg from '@/components/admin/BarcodeSvg';
+import { formatLabelAddressLines, getOrderItemColor } from '@/lib/order-item-display';
 
 interface LabelPrintClientProps {
   order: Order;
@@ -27,6 +28,7 @@ export default function LabelPrintClient({
   const customerName = addr.fullName || order.customer_name || 'Customer';
   const customerPhone = addr.phone || order.customer_phone || '';
   const bookingDate = new Date(order.created_at).toLocaleDateString('en-GB');
+  const { streetLine, cityStateLine } = formatLabelAddressLines(addr);
 
   return (
     <div className="min-h-screen bg-[#F4EFEA] p-4 sm:p-8 flex flex-col items-center justify-start print:p-0 print:m-0 print:bg-white print:min-h-0 print:block">
@@ -221,13 +223,16 @@ export default function LabelPrintClient({
             <h2 className="text-[15px] font-black text-black leading-snug">
               {customerName}
             </h2>
-            <p className="text-[12px] font-bold text-black mt-0.5 leading-tight">
-              {addr.addressLine1}
-              {addr.addressLine2 ? `, ${addr.addressLine2}` : ''}
-            </p>
-            <p className="text-[12px] font-bold text-black leading-tight mt-0.5">
-              {addr.city}, {addr.state}
-            </p>
+            {streetLine && (
+              <p className="text-[11.5px] font-bold text-black mt-0.5 leading-tight break-words">
+                {streetLine}
+              </p>
+            )}
+            {cityStateLine && (
+              <p className="text-[11.5px] font-bold text-black leading-tight mt-0.5 break-words">
+                {cityStateLine}
+              </p>
+            )}
             <div className="mt-1.5 flex items-baseline justify-between border-2 border-black bg-white text-black px-2 py-0.5 rounded-xs">
               <span className="text-[10px] font-black uppercase tracking-wider text-black">PINCODE:</span>
               <span className="text-[18px] font-mono font-black tracking-wider text-black">
@@ -249,8 +254,7 @@ export default function LabelPrintClient({
               </span>
               <div className="space-y-1.5">
                 {order.items.slice(0, 3).map((it, itemIdx) => {
-                  const itemColor =
-                    (it as any).color || (it as any).color_name || (it as any).variant_color || null;
+                  const itemColor = getOrderItemColor(order.shipping_address, it, itemIdx);
                   const itemCode =
                     (it as any).product?.sku || (it as any).sku || (it as any).product_sku || (it as any).code || null;
                   return (
@@ -406,16 +410,19 @@ export default function LabelPrintClient({
                 <span className="text-[10px] font-black uppercase text-gray-700 tracking-wider block mb-1">
                   DELIVER TO (RECIPIENT):
                 </span>
-                <h3 className="text-[16px] font-black text-black leading-snug">
+                <h3 className="text-[16px] font-black text-black leading-snug break-words">
                   {customerName}
                 </h3>
-                <p className="text-[12px] font-bold text-black mt-0.5 leading-snug">
-                  {addr.addressLine1}
-                  {addr.addressLine2 ? `, ${addr.addressLine2}` : ''}
-                </p>
-                <p className="text-[12px] font-bold text-black leading-snug mt-0.5">
-                  {addr.city}, {addr.state}
-                </p>
+                {streetLine && (
+                  <p className="text-[12px] font-bold text-black mt-0.5 leading-snug break-words">
+                    {streetLine}
+                  </p>
+                )}
+                {cityStateLine && (
+                  <p className="text-[12px] font-bold text-black leading-snug mt-0.5 break-words">
+                    {cityStateLine}
+                  </p>
+                )}
                 <div className="mt-2 inline-flex items-baseline gap-2 border-2 border-black bg-white text-black px-3 py-0.5 rounded-xs">
                   <span className="text-[10px] font-black uppercase tracking-wider text-black">PINCODE:</span>
                   <span className="text-[19px] font-mono font-black tracking-wider text-black">
@@ -453,7 +460,11 @@ export default function LabelPrintClient({
             {order.items && order.items.length > 0 && (
               <div className="mt-3 pt-2.5 border-t border-gray-200 flex items-center gap-4 flex-wrap">
                 <span className="text-[10px] font-black uppercase text-gray-600">Contents:</span>
-                {order.items.slice(0, 3).map((it, itemIdx) => (
+                {order.items.slice(0, 3).map((it, itemIdx) => {
+                  const itemColor = getOrderItemColor(order.shipping_address, it, itemIdx);
+                  const itemCode =
+                    (it as any).product?.sku || (it as any).sku || (it as any).product_sku || (it as any).code || null;
+                  return (
                   <div key={it.id || itemIdx} className="flex items-center gap-2 bg-[#FAF8F5] px-2 py-1 rounded border border-gray-200">
                     {it.image_url && (
                       /* eslint-disable-next-line @next/next/no-img-element */
@@ -465,10 +476,13 @@ export default function LabelPrintClient({
                     )}
                     <span className="text-[11px] font-bold text-black">
                       {it.quantity}x {it.product_name}
-                      {it.size ? ` (Size: ${it.size})` : ''}
+                      {it.size ? ` • Size: ${it.size}` : ''}
+                      {itemColor ? ` • Color: ${itemColor}` : ''}
+                      {itemCode ? ` • Code: ${itemCode}` : ''}
                     </span>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

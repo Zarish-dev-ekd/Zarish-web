@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Order } from '@/lib/types';
 import { sortOrdersForPrint } from '@/lib/order-print-sort';
+import { formatLabelAddressLines, getOrderItemColor } from '@/lib/order-item-display';
 import {
   DEFAULT_SHIPPING_SENDER_INFO,
   getLocalShippingSender,
@@ -787,19 +788,23 @@ function ShippingLabelThermalContent({
         </div>
 
         <div className="mt-1 space-y-0.5 text-black">
-          {addr.addressLine1 && (
-            <div className="font-extrabold text-[12px] leading-tight break-words">
-              {addr.addressLine1}
-            </div>
-          )}
-          {addr.addressLine2 && (
-            <div className="font-extrabold text-[12px] leading-tight break-words">
-              {addr.addressLine2}
-            </div>
-          )}
-          <div className="font-bold text-[12px] leading-tight">
-            {[addr.city, addr.state].filter(Boolean).join(', ')}
-          </div>
+          {(() => {
+            const { streetLine, cityStateLine } = formatLabelAddressLines(addr);
+            return (
+              <>
+                {streetLine && (
+                  <div className="font-extrabold text-[11.5px] leading-tight break-words">
+                    {streetLine}
+                  </div>
+                )}
+                {cityStateLine && (
+                  <div className="font-bold text-[11.5px] leading-tight break-words">
+                    {cityStateLine}
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </div>
 
         {/* PINCODE & PHONE ROW */}
@@ -831,8 +836,7 @@ function ShippingLabelThermalContent({
         <div className="space-y-1 overflow-hidden">
           {order.items && order.items.length > 0 ? (
             order.items.slice(0, 3).map((it, idx) => {
-              const itemColor =
-                (it as any).color || (it as any).color_name || (it as any).variant_color || null;
+              const itemColor = getOrderItemColor(order.shipping_address, it, idx);
               const itemCode =
                 (it as any).product?.sku || (it as any).sku || (it as any).product_sku || (it as any).code || null;
               return (
@@ -1017,22 +1021,23 @@ function ShippingLabelRowContent({
             {customerName}
           </div>
           <div className="text-black mt-1 leading-snug space-y-0.5">
-            {addr.addressLine1 && (
-              <div className="font-extrabold text-[12px] text-black break-words leading-tight">
-                {addr.addressLine1}
-              </div>
-            )}
-            {addr.addressLine2 && (
-              <div className="font-extrabold text-[12px] text-black break-words leading-tight">
-                {addr.addressLine2}
-              </div>
-            )}
-            <div className="font-black text-[13px] text-black tracking-tight mt-1 leading-tight">
-              {[addr.city, addr.state, addr.postalCode ? `- ${addr.postalCode}` : '']
-                .filter(Boolean)
-                .join(', ')
-                .replace(', -', ' -')}
-            </div>
+            {(() => {
+              const { streetLine, cityStatePinLine } = formatLabelAddressLines(addr);
+              return (
+                <>
+                  {streetLine && (
+                    <div className="font-extrabold text-[11.5px] text-black break-words leading-tight">
+                      {streetLine}
+                    </div>
+                  )}
+                  {cityStatePinLine && (
+                    <div className="font-black text-[12.5px] text-black tracking-tight mt-1 leading-tight break-words">
+                      {cityStatePinLine}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
             <div className="font-bold text-gray-800 text-[10.5px]">{addr.country || 'India'}</div>
             {customerPhone && (
               <div className="font-black text-[12.5px] text-black mt-1.5 inline-block bg-gray-100 border border-gray-400 px-2 py-0.5 rounded tracking-wide">
@@ -1054,8 +1059,7 @@ function ShippingLabelRowContent({
           <div className="space-y-1.5 mt-1.5">
             {order.items && order.items.length > 0 ? (
               order.items.slice(0, 2).map((it, idx) => {
-                const itemColor =
-                  (it as any).color || (it as any).color_name || (it as any).variant_color || null;
+                const itemColor = getOrderItemColor(order.shipping_address, it, idx);
                 const itemCode =
                   (it as any).product?.sku || (it as any).sku || (it as any).product_sku || (it as any).code || null;
                 return (

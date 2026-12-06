@@ -669,7 +669,7 @@ export async function sendAdminNewOrderEmail(
         </td>
         <td style="padding: 10px 12px; border-bottom: 1px solid #EFE8E1; vertical-align: middle; font-size: 13px; color: #111111;">
           <div style="font-weight: 600; color: #111111;">${item.name}</div>
-          <div style="font-size: 11.5px; color: #71717A;">Size: ${item.size || 'Standard'} &bull; Qty: ${item.quantity}</div>
+          <div style="font-size: 11.5px; color: #71717A;">Size: ${item.size || 'Standard'}${item.color ? ` &bull; Color: <strong style="color: #111111;">${item.color}</strong>` : ''} &bull; Qty: ${item.quantity}</div>
         </td>
         <td style="padding: 10px 0; border-bottom: 1px solid #EFE8E1; vertical-align: middle; text-align: right; font-size: 13px; font-weight: 700; color: #111111; white-space: nowrap;">
           ₹${Number(item.totalPrice).toLocaleString('en-IN')}

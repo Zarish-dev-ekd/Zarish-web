@@ -11,6 +11,7 @@ import {
   checkPendingRazorpayOrderPaid,
 } from '@/lib/razorpayClientRecovery';
 import { formatPrice } from '@/lib/utils';
+import { resolveProductImageForColor } from '@/lib/order-item-display';
 import { INDIAN_STATES } from '@/lib/constants';
 import DeliveryMethodSelector from './DeliveryMethodSelector';
 import {
@@ -172,10 +173,7 @@ export default function CheckoutModal({
   const isKerala = deliveryDetails.isKerala;
   const finalPrice = Math.max(1, subtotal - discountAmount + deliveryFee);
 
-  const primaryImg =
-    product.images?.find((img) => img.role === 'primary')?.secure_url ||
-    product.images?.[0]?.secure_url ||
-    '';
+  const primaryImg = resolveProductImageForColor(product.images, selectedColor);
 
   const handleApplyCoupon = async () => {
     if (!couponInput.trim()) return;
@@ -236,6 +234,7 @@ export default function CheckoutModal({
           productId: product.id,
           quantity,
           size: selectedSize,
+          color: selectedColor || null,
           customer: {
             fullName: fullName.trim(),
             email: email.trim(),
@@ -401,6 +400,11 @@ export default function CheckoutModal({
             <div>
               <h4 className="text-xs sm:text-sm font-bold text-[#2C1D13]">{product.name}</h4>
               <p className="text-[11px] text-[#8C7B6B]">
+                {selectedColor ? (
+                  <>
+                    Color: <strong className="text-[#2C1D13] capitalize">{selectedColor}</strong> •{' '}
+                  </>
+                ) : null}
                 Size: <strong className="text-[#2C1D13]">{selectedSize}</strong> • Quantity: {quantity}
               </p>
             </div>

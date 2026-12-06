@@ -4,6 +4,7 @@ import { createIndiaPostShippingLabel } from '@/lib/indiapost';
 import { sendOrderShippedEmail } from '@/lib/email';
 import type { Order } from '@/lib/types';
 import { isIndiaPostShipping } from '@/lib/shipping-carrier';
+import { getOrderItemColor } from '@/lib/order-item-display';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -122,10 +123,10 @@ export async function POST(request: NextRequest) {
             deliveryFee: addr.deliveryFee,
             deliveryTime: addr.deliveryTime,
           },
-          items: (orderData.items || []).map((it) => ({
+          items: (orderData.items || []).map((it, idx) => ({
             name: it.product_name,
             size: it.size || null,
-            color: (it as any).color || null,
+            color: getOrderItemColor(orderData.shipping_address, it, idx),
             quantity: it.quantity,
             unitPrice: it.unit_price,
             totalPrice: it.total_price || it.unit_price * it.quantity,

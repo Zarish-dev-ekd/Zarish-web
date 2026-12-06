@@ -3,6 +3,7 @@ import { createClient } from '@/utils/supabase/server';
 import { createAdminClient } from '@/utils/supabase/admin';
 import { createRazorpayOrder, getRazorpayKeyId } from '@/lib/razorpay';
 import { resolveDeliveryDetails } from '@/lib/delivery';
+import { resolveProductImageForColor } from '@/lib/order-item-display';
 
 export async function POST(request: Request) {
   try {
@@ -144,10 +145,7 @@ export async function POST(request: Request) {
       const totalItemPrice = unitPrice * q;
       calculatedTotal += totalItemPrice;
 
-      const primaryImg =
-        product.images?.find((img: any) => img.role === 'primary')?.secure_url ||
-        product.images?.[0]?.secure_url ||
-        '';
+      const primaryImg = resolveProductImageForColor(product.images, color);
 
       orderItemsToInsert.push({
         product_id: product.id,
@@ -203,10 +201,7 @@ export async function POST(request: Request) {
           const totalItemPrice = unitPrice * q;
           calculatedTotal += totalItemPrice;
 
-          const primaryImg =
-            prod.images?.find((img: any) => img.role === 'primary')?.secure_url ||
-            prod.images?.[0]?.secure_url ||
-            '';
+          const primaryImg = resolveProductImageForColor(prod.images, reqColor);
 
           orderItemsToInsert.push({
             product_id: prod.id,

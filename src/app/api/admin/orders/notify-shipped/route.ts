@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/utils/supabase/admin';
 import { sendOrderShippedEmail, type SendOrderShippedEmailParams } from '@/lib/email';
+import { getOrderItemColor } from '@/lib/order-item-display';
 import type { Order } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -84,9 +85,10 @@ export async function POST(request: NextRequest) {
         deliveryFee: shippingAddr.deliveryFee,
         deliveryTime: shippingAddr.deliveryTime,
       },
-      items: (orderData.items || []).map((it) => ({
+      items: (orderData.items || []).map((it, idx) => ({
         name: it.product_name,
         size: it.size,
+        color: getOrderItemColor(orderData.shipping_address, it, idx),
         quantity: it.quantity,
         unitPrice: it.unit_price,
         totalPrice: it.total_price,

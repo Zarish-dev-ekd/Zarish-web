@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
 import { formatPrice } from '@/lib/utils';
+import { getOrderItemColor } from '@/lib/order-item-display';
 import type { Order } from '@/lib/types';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
@@ -465,7 +466,9 @@ function TrackOrderContent() {
             {/* ── 4. Order Items & Pricing Card ── */}
             <div className="bg-white rounded-2xl p-5 sm:p-6 border border-[#E5E7EB] shadow-[0_1px_3px_rgba(0,0,0,0.03)] space-y-4">
               {selectedOrder.items && selectedOrder.items.length > 0 ? (
-                selectedOrder.items.map((item) => (
+                selectedOrder.items.map((item, itemIdx) => {
+                  const itemColor = getOrderItemColor(selectedOrder.shipping_address, item, itemIdx);
+                  return (
                   <div key={item.id} className="flex items-start justify-between gap-4 pb-4 border-b border-[#F3F4F6] last:border-b-0 last:pb-0">
                     <div className="flex items-start gap-3.5">
                       {/* Thumbnail with quantity pill badge */}
@@ -494,6 +497,7 @@ function TrackOrderContent() {
                         </h4>
                         <p className="text-xs text-[#71717A] mt-1 font-medium">
                           {item.size ? `Size: ${item.size}` : 'Standard'}
+                          {itemColor ? ` • Color: ${itemColor}` : ''}
                         </p>
                       </div>
                     </div>
@@ -502,7 +506,8 @@ function TrackOrderContent() {
                       {formatPrice(item.total_price)}
                     </div>
                   </div>
-                ))
+                  );
+                })
               ) : (
                 <p className="text-xs text-[#71717A]">Order items registered.</p>
               )}
