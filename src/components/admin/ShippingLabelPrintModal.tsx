@@ -12,11 +12,14 @@ import {
   type ShippingSenderInfo,
 } from '@/lib/shipping-sender';
 import BarcodeSvg from '@/components/admin/BarcodeSvg';
+import { isIndiaPostShipping } from '@/lib/shipping-carrier';
+import { isValidOfficialIndiaPostBarcode } from '@/lib/indiapost-barcodes';
 
 interface ShippingLabelPrintModalProps {
   orders: Order[];
   onClose: () => void;
   onMarkOrdersShipped?: (orderIds: string[]) => Promise<void>;
+  onBarcodesAssigned?: (assignedMap: Record<string, string>) => void;
 }
 
 export type ShippingLabelPaperFormat = 'thermal_4x6' | 'a4_sheet';
@@ -43,8 +46,11 @@ export default function ShippingLabelPrintModal({
   orders,
   onClose,
   onMarkOrdersShipped,
+  onBarcodesAssigned,
 }: ShippingLabelPrintModalProps) {
   const [senderInfo, setSenderInfo] = useState<ShippingSenderInfo>(getLocalShippingSender);
+  const [assignedBarcodes, setAssignedBarcodes] = useState<Record<string, string>>({});
+  const [assigningBarcodes, setAssigningBarcodes] = useState(false);
   const [paperFormat, setPaperFormat] = useState<ShippingLabelPaperFormat>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -56,8 +62,12 @@ export default function ShippingLabelPrintModal({
   });
   const [mounted, setMounted] = useState(false);
 
-  const confirmedOrders = orders.filter(isConfirmedPaidOrder);
-  const pendingOrders = orders.filter((o) => !isConfirmedPaidOrder(o));
+  const resolvedOrders = orders.map((o) =>
+    assignedBarcodes[o.id] ? { ...o, tracking_number: assignedBarcodes[o.id] } : o
+  );
+
+  const confirmedOrders = resolvedOrders.filter(isConfirmedPaidOrder);
+  const pendingOrders = resolvedOrders.filter((o) => !isConfirmedPaidOrder(o));
   const hasPending = pendingOrders.length > 0;
 
   // Default to confirmed only if any confirmed order is present
@@ -84,7 +94,7 @@ export default function ShippingLabelPrintModal({
   };
 
   const baseOrders =
-    filterConfirmedOnly && confirmedOrders.length > 0 ? confirmedOrders : orders;
+    filterConfirmedOnly && confirmedOrders.length > 0 ? confirmedOrders : resolvedOrders;
 
   const readyCount = baseOrders.filter(isReadyToShipOrder).length;
   const todayCount = baseOrders.filter((o) => toIST(o.created_at) === todayIST).length;
@@ -127,6 +137,51 @@ export default function ShippingLabelPrintModal({
       })
       .catch(() => {});
   }, []);
+
+  // Auto-assign official CX / EY India Post barcodes for paid India Post orders without one yet
+  useEffect(() => {
+    const needsOfficialBarcode = orders
+      .filter(
+        (o) =>
+          isConfirmedPaidOrder(o) &&
+          isIndiaPostShipping(o.shipping_address) &&
+          !isValidOfficialIndiaPostBarcode(o.tracking_number)
+      )
+      .map((o) => o.id);
+
+    if (needsOfficialBarcode.length === 0) return;
+
+    let cancelled = false;
+    setAssigningBarcodes(true);
+
+    fetch('/api/admin/shipping/indiapost/assign-barcodes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderIds: needsOfficialBarcode }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled || !data?.success || !data?.assigned) return;
+        const map: Record<string, string> = {};
+        for (const [id, info] of Object.entries<any>(data.assigned)) {
+          if (info?.barcode) {
+            map[id] = info.barcode;
+          }
+        }
+        if (Object.keys(map).length > 0) {
+          setAssignedBarcodes((prev) => ({ ...prev, ...map }));
+          onBarcodesAssigned?.(map);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setAssigningBarcodes(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [orders, onBarcodesAssigned]);
 
   // Close on Escape
   useEffect(() => {
@@ -365,11 +420,16 @@ export default function ShippingLabelPrintModal({
 
               <button
                 type="button"
+                disabled={assigningBarcodes}
                 onClick={handlePrint}
-                className="px-4 py-2 bg-[#E5D2BA] hover:bg-[#d8c3a9] text-[#2C241E] text-xs sm:text-sm font-bold rounded-lg shadow-sm transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 whitespace-nowrap"
+                className="px-4 py-2 bg-[#E5D2BA] hover:bg-[#d8c3a9] text-[#2C241E] text-xs sm:text-sm font-bold rounded-lg shadow-sm transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 whitespace-nowrap disabled:opacity-60"
               >
-                <span>🖨️</span>
-                <span>Print {paperFormat === 'thermal_4x6' ? '4"×6" Roll' : 'A4 Sheets'}</span>
+                <span>{assigningBarcodes ? '⏳' : '🖨️'}</span>
+                <span>
+                  {assigningBarcodes
+                    ? 'Assigning IP Barcodes…'
+                    : `Print ${paperFormat === 'thermal_4x6' ? '4"×6" Roll' : 'A4 Sheets'}`}
+                </span>
               </button>
               <button
                 type="button"
@@ -885,16 +945,16 @@ function ShippingLabelThermalContent({
       </div>
 
       {/* ── 5. BARCODE & FOOTER ── */}
-      <div className="pt-1 flex flex-col items-center justify-center text-center">
+      <div className="pt-1 flex flex-col items-center justify-center text-center bg-white">
         {barcodeValue && (
-          <div className="w-full flex flex-col items-center justify-center">
+          <div className="w-full flex flex-col items-center justify-center bg-white">
             <BarcodeSvg
               value={barcodeValue}
-              width={1.6}
-              height={26}
-              className="max-w-[240px] h-7"
+              width={2}
+              height={42}
+              margin={12}
             />
-            <span className="text-[9px] font-mono font-bold tracking-widest text-black mt-0.5">
+            <span className="text-[10.5px] font-mono font-black tracking-widest text-black mt-0.5">
               {barcodeValue}
             </span>
             <span className="text-[8px] font-mono font-bold text-gray-700 mt-0.5">

@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@/utils/supabase/server';
 import { createAdminClient } from '@/utils/supabase/admin';
+import { isAdminUser } from '@/lib/auth';
 import { createIndiaPostShippingLabel } from '@/lib/indiapost';
+import { INDIAPOST_TRACKING_URL } from '@/lib/indiapost-barcodes';
 import { sendOrderShippedEmail } from '@/lib/email';
 import type { Order } from '@/lib/types';
 import { isIndiaPostShipping } from '@/lib/shipping-carrier';
@@ -11,6 +14,18 @@ export const revalidate = 0;
 
 export async function POST(request: NextRequest) {
   try {
+    const userClient = await createClient();
+    const {
+      data: { user },
+    } = await userClient.auth.getUser();
+
+    if (!user || !isAdminUser(user)) {
+      return NextResponse.json(
+        { error: 'Unauthorized. Admin privileges required.' },
+        { status: 401 }
+      );
+    }
+
     const body = await request.json();
     const { orderId, serviceType, weightGrams, forceNew } = body;
 
@@ -65,7 +80,7 @@ export async function POST(request: NextRequest) {
     }
 
     const barcode = labelResult.barcode;
-    const trackingUrl = `https://www.indiapost.gov.in/_layouts/15/dop.portal.tracking/trackconsignment.aspx`;
+    const trackingUrl = INDIAPOST_TRACKING_URL;
 
     // 3. Update order in Supabase with tracking number and mark as shipped
     const { error: updateErr } = await supabase
@@ -147,7 +162,11 @@ export async function POST(request: NextRequest) {
       success: true,
       barcode,
       serviceType: labelResult.serviceType,
-      isSimulated: labelResult.isSimulated,
+      contractNo: labelResult.contractNo || null,
+      bookingMode: labelResult.bookingMode || 'barcode_pool',
+      remainingCount: labelResult.remainingCount ?? null,
+      apiWarning: labelResult.apiWarning || null,
+      isSimulated: Boolean(labelResult.isSimulated),
       pdfBase64: labelResult.pdfBase64 || null,
       labelUrl: `/admin/orders/label/${orderId}`,
       emailSent,

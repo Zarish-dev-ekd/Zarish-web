@@ -5,6 +5,7 @@ import type { Order } from '@/lib/types';
 import { STORE_SENDER_CONFIG } from '@/lib/indiapost';
 import { isIndiaPostShipping, resolveIndiaPostLabelMeta } from '@/lib/shipping-carrier';
 import { sortOrdersForPrint } from '@/lib/order-print-sort';
+import { ensureOrderOfficialIndiaPostBarcode } from '@/lib/indiapost-pool-server';
 import BulkLabelPrintClient, { BulkLabelItem } from './BulkLabelPrintClient';
 
 export const dynamic = 'force-dynamic';
@@ -46,7 +47,8 @@ export default async function BulkIndiaPostLabelPage({ searchParams }: BulkLabel
     notFound();
   }
 
-  // Sort strictly oldest-first -> newest-last because .in('id', ...) does not guarantee print sequence.
+  // Sort strictly oldest-first -> newest-last so both printed labels and allocated
+  // sequential India Post barcodes follow exact chronological order.
   const indiaPostOrders = sortOrdersForPrint(
     (orders as Order[]).filter((order) =>
       isIndiaPostShipping(order.shipping_address)
@@ -59,33 +61,79 @@ export default async function BulkIndiaPostLabelPage({ searchParams }: BulkLabel
     notFound();
   }
 
-  const items: BulkLabelItem[] = indiaPostOrders.map((order) => {
-    const { addr, isSpeedPost, serviceLabel, trackingBarcode } = resolveIndiaPostLabelMeta({
-      address: order.shipping_address,
-      orderNumber: order.order_number,
-      trackingNumber: order.tracking_number,
-    });
-    const customerName = addr.fullName || order.customer_name || 'Customer';
-    const customerPhone = addr.phone || order.customer_phone || '';
-    const bookingDate = new Date(order.created_at).toLocaleDateString('en-GB');
+  const items: BulkLabelItem[] = [];
+  let newlyAllocatedCount = 0;
+  let skippedUnpaidCount = 0;
+  let poolError: string | null = null;
 
-    return {
-      order,
+  for (const order of indiaPostOrders) {
+    let effectiveTracking = order.tracking_number || null;
+    let allocatedContractNo: string | null = null;
+
+    try {
+      const allocation = await ensureOrderOfficialIndiaPostBarcode(order);
+      if (allocation.barcode) {
+        effectiveTracking = allocation.barcode;
+        allocatedContractNo = allocation.contractNo;
+        if (!allocation.alreadyAssigned) {
+          newlyAllocatedCount++;
+        }
+      } else if (allocation.unpaidSkipped) {
+        allocatedContractNo = allocation.contractNo;
+        skippedUnpaidCount++;
+      } else if (allocation.error && !poolError) {
+        poolError = allocation.error;
+      }
+    } catch (err: any) {
+      if (!poolError) {
+        poolError = err?.message || 'Could not allocate official India Post barcode.';
+      }
+    }
+
+    const enrichedOrder: Order = {
+      ...order,
+      tracking_number: effectiveTracking,
+    };
+
+    const {
+      addr,
+      isSpeedPost,
+      serviceLabel,
+      trackingBarcode,
+      isOfficialBarcode,
+      contractNo,
+    } = resolveIndiaPostLabelMeta({
+      address: enrichedOrder.shipping_address,
+      orderNumber: enrichedOrder.order_number,
+      trackingNumber: enrichedOrder.tracking_number,
+      contractNo: allocatedContractNo,
+    });
+
+    const customerName = addr.fullName || enrichedOrder.customer_name || 'Customer';
+    const customerPhone = addr.phone || enrichedOrder.customer_phone || '';
+    const bookingDate = new Date(enrichedOrder.created_at).toLocaleDateString('en-GB');
+
+    items.push({
+      order: enrichedOrder,
       addr,
       trackingBarcode,
+      isOfficialBarcode,
+      contractNo,
       isSpeedPost,
       serviceLabel,
       customerName,
       customerPhone,
       bookingDate,
-    };
-  });
+    });
+  }
 
   return (
     <BulkLabelPrintClient
       items={items}
       sender={STORE_SENDER_CONFIG}
+      newlyAllocatedCount={newlyAllocatedCount}
+      skippedUnpaidCount={skippedUnpaidCount}
+      poolError={poolError}
     />
   );
 }
-

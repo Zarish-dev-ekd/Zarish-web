@@ -6,6 +6,10 @@ import { createClient } from '@/utils/supabase/client';
 import { formatPrice } from '@/lib/utils';
 import type { Order } from '@/lib/types';
 import { isDtdcShipping, isIndiaPostShipping } from '@/lib/shipping-carrier';
+import {
+  isValidOfficialIndiaPostBarcode,
+  type IndiaPostBarcodePoolSummary,
+} from '@/lib/indiapost-barcodes';
 import { getOrderItemColor } from '@/lib/order-item-display';
 import { IconX } from '@/components/icons';
 import ShippingLabelPrintModal from '@/components/admin/ShippingLabelPrintModal';
@@ -142,6 +146,22 @@ export default function AdminOrdersPage() {
   const [modalTrackingInput, setModalTrackingInput] = useState('');
   const [modalTrackingUrlInput, setModalTrackingUrlInput] = useState('');
   const [savingTracking, setSavingTracking] = useState(false);
+  const [barcodePools, setBarcodePools] = useState<{
+    BP: IndiaPostBarcodePoolSummary;
+    SP: IndiaPostBarcodePoolSummary;
+  } | null>(null);
+
+  const fetchBarcodePools = async () => {
+    try {
+      const res = await fetch('/api/admin/shipping/indiapost/barcodes', { cache: 'no-store' });
+      const data = await res.json();
+      if (res.ok && data?.success && data?.pools) {
+        setBarcodePools(data.pools);
+      }
+    } catch {
+      // non-fatal
+    }
+  };
 
   // Close modal on Escape
   useEffect(() => {
@@ -175,6 +195,7 @@ export default function AdminOrdersPage() {
 
   useEffect(() => {
     fetchOrders();
+    fetchBarcodePools();
 
     // Realtime listener for incoming orders
     const channel = supabase
@@ -184,12 +205,22 @@ export default function AdminOrdersPage() {
         { event: '*', schema: 'public', table: 'orders' },
         () => {
           fetchOrders();
+          fetchBarcodePools();
         }
       )
       .subscribe();
 
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        fetchOrders();
+        fetchBarcodePools();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityRefresh);
+
     return () => {
       supabase.removeChannel(channel);
+      document.removeEventListener('visibilitychange', handleVisibilityRefresh);
     };
   }, [supabase]);
 
@@ -673,6 +704,17 @@ export default function AdminOrdersPage() {
       return;
     }
 
+    if (
+      forceNew &&
+      isValidOfficialIndiaPostBarcode(order.tracking_number) &&
+      typeof window !== 'undefined'
+    ) {
+      const ok = window.confirm(
+        `Order ${order.order_number} already has an official India Post barcode (${order.tracking_number}). Allocate a brand-new barcode from your pool instead?`
+      );
+      if (!ok) return;
+    }
+
     try {
       setGeneratingLabelId(orderId);
       const res = await fetch('/api/admin/shipping/indiapost/create-label', {
@@ -714,10 +756,12 @@ export default function AdminOrdersPage() {
         setModalTrackingUrlInput('https://www.indiapost.gov.in/_layouts/15/dop.portal.tracking/trackconsignment.aspx');
       }
 
+      fetchBarcodePools();
+
       showToast(
-        data.isSimulated
-          ? `India Post Test Label assigned: ${data.barcode}`
-          : `India Post Label generated: ${data.barcode}`,
+        data.apiWarning
+          ? `Official IP Barcode ${data.barcode} assigned (${data.contractNo ? `Contract ${data.contractNo}` : 'Pool'})`
+          : `✓ Official India Post Barcode assigned: ${data.barcode}${data.contractNo ? ` (Contract ${data.contractNo})` : ''}`,
         'success'
       );
 
@@ -851,6 +895,28 @@ export default function AdminOrdersPage() {
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          {barcodePools && (
+            <Link
+              href="/admin/settings?tab=delivery#indiapost-barcodes"
+              className={`inline-flex items-center gap-2 px-3 py-1.5 text-[11px] font-semibold rounded-lg border transition-colors ${
+                barcodePools.BP.remainingCount < 50 || barcodePools.SP.remainingCount < 50
+                  ? 'border-red-300 bg-red-50 text-red-900 hover:bg-red-100'
+                  : barcodePools.BP.remainingCount < 250 || barcodePools.SP.remainingCount < 250
+                  ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                  : 'border-[#E2D8CC] bg-[#FAF6F0] text-[#2C241E] hover:bg-[#F3ECE2]'
+              }`}
+              title="Official India Post 10,000-barcode pool status (click to manage ranges)"
+            >
+              <span>📮</span>
+              <span>
+                <strong>{barcodePools.BP.prefix}:</strong> {barcodePools.BP.remainingCount.toLocaleString()} left
+              </span>
+              <span className="text-[#C8B9A6]">·</span>
+              <span>
+                <strong>{barcodePools.SP.prefix}:</strong> {barcodePools.SP.remainingCount.toLocaleString()} left
+              </span>
+            </Link>
+          )}
           <button
             type="button"
             disabled={syncingPayments}
@@ -862,7 +928,10 @@ export default function AdminOrdersPage() {
           </button>
           <button
             type="button"
-            onClick={fetchOrders}
+            onClick={() => {
+              fetchOrders();
+              fetchBarcodePools();
+            }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#E8E0D5] bg-white text-[#5C4A3C] hover:bg-[#FAF8F5] hover:text-[#2C241E] transition-colors cursor-pointer active:scale-95"
           >
             <span>↺ Refresh</span>
@@ -2579,6 +2648,14 @@ export default function AdminOrdersPage() {
         <ShippingLabelPrintModal
           orders={printingOrders}
           onClose={() => setPrintingOrders(null)}
+          onBarcodesAssigned={(assignedMap) => {
+            setOrders((prev) =>
+              prev.map((o) =>
+                assignedMap[o.id] ? { ...o, tracking_number: assignedMap[o.id] } : o
+              )
+            );
+            fetchBarcodePools();
+          }}
           onMarkOrdersShipped={async (orderIds) => {
             await handleBulkUpdateStatus('shipped', orderIds);
             setPrintingOrders(null);

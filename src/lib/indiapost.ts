@@ -1,12 +1,14 @@
 /**
- * ZARISH — India Post (Department of Posts - CEPT) API Client
+ * ZARISH — India Post (Department of Posts - CEPT) API & Official Barcode Pool Client
  *
- * Implements official India Post External Customer Integration:
- * - Authentication (/v1/access/login)
- * - Address Label Generation (/v1/label/create/domestic)
- * - Speed Post & Business Parcel Tariff Calculation (/v1/speed-post/tariffs & /v1/business-parcel-tariff/calculate)
- * - Article Tracking (/v1/tracking/bulk)
- * - PIN Code Search (/v1/pincode-search)
+ * Uses ZARISH's officially allotted India Post 10,000-barcode series (Customer ID: 1511058312):
+ *   - Business Parcel (Contract 41177372): CX 7531054 – 7536053 (5,000 official UPU S10 barcodes)
+ *   - Speed Post Inland Parcel (Contract 41999655): EY 59339690 – 59344689 (5,000 official UPU S10 barcodes)
+ *
+ * When India Post CEPT Partner API credentials (INDIAPOST_USERNAME + INDIAPOST_PASSWORD) are
+ * configured in environment variables, calls the live CEPT API using the real allotted barcode
+ * and matching contract number. Until Partner onboarding is complete, allocates directly from
+ * ZARISH's official Supabase barcode pool with zero fake/random barcodes and zero fake simulation.
  */
 
 import type { Order, ShippingAddress } from './types';
@@ -14,7 +16,13 @@ import {
   getIndiaPostServiceType,
   isIndiaPostShipping,
   parseShippingAddress,
+  type IndiaPostServiceType,
 } from './shipping-carrier';
+import {
+  DEFAULT_INDIAPOST_BARCODE_POOLS,
+  isValidOfficialIndiaPostBarcode,
+} from './indiapost-barcodes';
+import { ensureOrderOfficialIndiaPostBarcode } from './indiapost-pool-server';
 
 // Environment & Configuration Defaults
 const INDIAPOST_ENV = process.env.INDIAPOST_ENV || 'production'; // 'sandbox' | 'production'
@@ -24,10 +32,29 @@ const BASE_URL =
     ? 'https://app.indiapost.gov.in/beextcustomer'
     : 'https://test.cept.gov.in/beextcustomer');
 
-const USERNAME = process.env.INDIAPOST_USERNAME || '1511058312';
-const PASSWORD = process.env.INDIAPOST_PASSWORD || 'Dop@1234';
-const CUSTOMER_ID = process.env.INDIAPOST_CUSTOMER_ID || '1511058312';
-const CONTRACT_ID = process.env.INDIAPOST_CONTRACT_ID || '41999655';
+const USERNAME = (process.env.INDIAPOST_USERNAME || '').trim();
+const PASSWORD = (process.env.INDIAPOST_PASSWORD || '').trim();
+const CUSTOMER_ID = (process.env.INDIAPOST_CUSTOMER_ID || '1511058312').trim();
+const SPEED_POST_CONTRACT_ID = (
+  process.env.INDIAPOST_SP_CONTRACT_ID ||
+  process.env.INDIAPOST_CONTRACT_ID ||
+  DEFAULT_INDIAPOST_BARCODE_POOLS.SP.contractNo
+).trim();
+const BUSINESS_PARCEL_CONTRACT_ID = (
+  process.env.INDIAPOST_BP_CONTRACT_ID ||
+  DEFAULT_INDIAPOST_BARCODE_POOLS.BP.contractNo
+).trim();
+
+export function getIndiaPostContractNo(serviceType: IndiaPostServiceType): string {
+  return serviceType === 'SP' ? SPEED_POST_CONTRACT_ID : BUSINESS_PARCEL_CONTRACT_ID;
+}
+
+/**
+ * Returns true ONLY when real India Post CEPT Partner API credentials are configured in env vars.
+ */
+export function isIndiaPostLiveApiConfigured(): boolean {
+  return Boolean(USERNAME && PASSWORD);
+}
 
 // Store default sender / pickup configuration (from client's official postal slip)
 export const STORE_SENDER_CONFIG = {
@@ -46,24 +73,16 @@ export const STORE_SENDER_CONFIG = {
 // In-memory token cache (tokens are valid for 15 minutes)
 let cachedToken: { token: string; expiresAt: number } | null = null;
 
-// Sandbox counter for generating sample AWB barcodes (ET21433001XIN series)
-let sandboxAwbCounter = 3001;
-
 /**
- * Generate a sequential or unique 13-character India Post Barcode
- * Format: Two letters prefix (e.g. SP/ET) + 8 digits + 1 checksum digit + IN
+ * 1. Authenticate with India Post CEPT API to obtain Bearer Access Token.
+ * Returns null if live API credentials are not configured or authentication fails
+ * (never fabricates a fake sandbox token).
  */
-export function generateIndiaPostBarcode(serviceType: 'SP' | 'BP' = 'SP'): string {
-  const prefix = serviceType === 'BP' ? 'BP' : 'SP';
-  const timestamp = Date.now().toString().slice(-7);
-  const random = Math.floor(Math.random() * 90 + 10);
-  return `${prefix}${timestamp}${random}IN`;
-}
+export async function getIndiaPostAccessToken(): Promise<string | null> {
+  if (!isIndiaPostLiveApiConfigured()) {
+    return null;
+  }
 
-/**
- * 1. Authenticate with India Post CEPT API to obtain Bearer Access Token
- */
-export async function getIndiaPostAccessToken(): Promise<string> {
   const now = Date.now();
   if (cachedToken && cachedToken.expiresAt > now + 60 * 1000) {
     return cachedToken.token;
@@ -98,13 +117,14 @@ export async function getIndiaPostAccessToken(): Promise<string> {
         };
         return cachedToken.token;
       }
+    } else {
+      console.warn(`[India Post Auth] Login rejected with HTTP ${res.status}`);
     }
   } catch (err: any) {
-    console.warn('[India Post Auth] Remote server unreachable or handshake reset:', err?.message);
+    console.warn('[India Post Auth] Remote server unreachable:', err?.message);
   }
 
-  // Fallback token for local testing / sandbox simulation when firewall is syncing
-  return 'sandbox_simulated_bearer_token_' + Date.now();
+  return null;
 }
 
 /**
@@ -131,35 +151,35 @@ export async function calculateIndiaPostTariff(params: CalculateTariffParams) {
     lengthCm = 20,
     widthCm = 15,
     heightCm = 3,
-    insuranceValue = 0,
   } = params;
 
-  const endpoint =
-    productCode === 'BP'
-      ? `${BASE_URL}/v1/business-parcel-tariff/calculate?product-code=BP&weight=${Math.round(
-        weightGrams
-      )}&source-pincode=${sourcePincode}&destination-pincode=${destinationPincode}&length=${lengthCm}&width=${widthCm}&height=${heightCm}`
-      : `${BASE_URL}/v1/speed-post/tariffs?product-code=SP&weight=${Math.round(
-        weightGrams
-      )}&source-pincode=${sourcePincode}&destination-pincode=${destinationPincode}&length=${lengthCm}&width=${widthCm}&height=${heightCm}`;
+  if (token) {
+    const endpoint =
+      productCode === 'BP'
+        ? `${BASE_URL}/v1/business-parcel-tariff/calculate?product-code=BP&weight=${Math.round(
+            weightGrams
+          )}&source-pincode=${sourcePincode}&destination-pincode=${destinationPincode}&length=${lengthCm}&width=${widthCm}&height=${heightCm}`
+        : `${BASE_URL}/v1/speed-post/tariffs?product-code=SP&weight=${Math.round(
+            weightGrams
+          )}&source-pincode=${sourcePincode}&destination-pincode=${destinationPincode}&length=${lengthCm}&width=${widthCm}&height=${heightCm}`;
 
-  try {
-    const res = await fetch(endpoint, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/json',
-      },
-    });
+    try {
+      const res = await fetch(endpoint, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+        },
+      });
 
-    if (res.ok) {
-      return await res.json();
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (err) {
+      console.warn('[India Post Tariff] Live tariff API fallback:', err);
     }
-  } catch (err) {
-    console.warn('[India Post Tariff] Fallback calculation applied:', err);
   }
 
-  // Standard India Post fallback estimation
   const isSpeedPost = productCode === 'SP';
   const baseRate = isSpeedPost ? (weightGrams <= 500 ? 50 : 80) : 40;
   const tax = Math.round(baseRate * 0.18);
@@ -174,8 +194,7 @@ export async function calculateIndiaPostTariff(params: CalculateTariffParams) {
 }
 
 /**
- * 3. Create Domestic Address Shipping Label
- * Calls POST /v1/label/create/domestic
+ * 3. Allocate Official Pool Barcode & Optionally Book via Live CEPT API
  */
 export interface CreateLabelParams {
   order: Order;
@@ -193,8 +212,12 @@ export interface CreateLabelResult {
   success: boolean;
   barcode: string;
   serviceType: 'SP' | 'BP';
+  contractNo?: string;
+  bookingMode?: 'live_api' | 'barcode_pool';
+  remainingCount?: number;
   pdfBase64?: string;
   isSimulated?: boolean;
+  apiWarning?: string;
   error?: string;
 }
 
@@ -212,40 +235,100 @@ export async function createIndiaPostShippingLabel(
     };
   }
 
-  const token = await getIndiaPostAccessToken();
-
   const addr = parseShippingAddress(order.shipping_address) as ShippingAddress;
-
-  // Determine service type based on selected delivery method if not specified
-  const serviceType: 'SP' | 'BP' =
+  const serviceType: IndiaPostServiceType =
     params.serviceType || getIndiaPostServiceType(addr, order.tracking_number);
 
+  let barcode = '';
+  let contractNo = getIndiaPostContractNo(serviceType);
+  let remainingCount: number | undefined;
+
+  if (params.barcodeNo && isValidOfficialIndiaPostBarcode(params.barcodeNo)) {
+    barcode = params.barcodeNo.trim().toUpperCase();
+  } else {
+    try {
+      const allocation = await ensureOrderOfficialIndiaPostBarcode(order, {
+        serviceType,
+        forceNew: Boolean(params.forceNew),
+      });
+
+      if (allocation.unpaidSkipped) {
+        return {
+          success: false,
+          barcode: '',
+          serviceType,
+          contractNo: allocation.contractNo,
+          error:
+            'Cannot assign an official India Post barcode to an unpaid or cancelled order. Verify payment first.',
+        };
+      }
+
+      if (!allocation.barcode) {
+        return {
+          success: false,
+          barcode: '',
+          serviceType,
+          contractNo: allocation.contractNo,
+          error: allocation.error || 'Could not allocate an official India Post barcode.',
+        };
+      }
+
+      barcode = allocation.barcode;
+      contractNo = allocation.contractNo;
+      remainingCount = allocation.remainingCount;
+    } catch (err: any) {
+      return {
+        success: false,
+        barcode: '',
+        serviceType,
+        contractNo,
+        error: err?.message || 'Failed to allocate official India Post barcode from pool.',
+      };
+    }
+  }
+
+  // If live CEPT Partner API credentials are not configured yet, return the official pool barcode honestly
+  if (!isIndiaPostLiveApiConfigured()) {
+    return {
+      success: true,
+      barcode,
+      serviceType,
+      contractNo,
+      bookingMode: 'barcode_pool',
+      remainingCount,
+      isSimulated: false,
+    };
+  }
+
+  // Live CEPT Partner API path (used automatically once Become a Partner 4/4 credentials are set)
+  const token = await getIndiaPostAccessToken();
+  if (!token) {
+    return {
+      success: true,
+      barcode,
+      serviceType,
+      contractNo,
+      bookingMode: 'barcode_pool',
+      remainingCount,
+      isSimulated: false,
+      apiWarning:
+        'Official barcode assigned from pool, but live India Post CEPT login failed. Verify INDIAPOST_USERNAME / INDIAPOST_PASSWORD.',
+    };
+  }
+
   const sender = { ...STORE_SENDER_CONFIG, ...(senderOverride || {}) };
-
-  // Check if existing tracking number is a valid 13-character India Post barcode
-  const isExistingValidBarcode =
-    order.tracking_number &&
-    /^[A-Z]{2}[0-9]{9}[A-Z]{2}$/i.test(order.tracking_number.trim());
-
-  // Assign or generate Barcode (ensure valid 13-character India Post format)
-  let barcode =
-    params.barcodeNo ||
-    (!params.forceNew && isExistingValidBarcode ? order.tracking_number : null) ||
-    (INDIAPOST_ENV === 'sandbox'
-      ? `${serviceType === 'BP' ? 'BP' : 'ET'}2143${sandboxAwbCounter++}XIN`
-      : generateIndiaPostBarcode(serviceType));
-
-  const cleanPhone = (addr.phone || order.customer_phone || '9999999999').replace(/[^0-9]/g, '').slice(-10);
+  const cleanPhone = (addr.phone || order.customer_phone || '9999999999')
+    .replace(/[^0-9]/g, '')
+    .slice(-10);
   const cleanSenderPhone = sender.mobile.replace(/[^0-9]/g, '').slice(-10);
-
   const nowStr = new Date().toISOString().replace('T', ' ').slice(0, 19);
 
   const payload = [
     {
       customer_id: Number(CUSTOMER_ID) || 1511058312,
-      contract_no: Number(CONTRACT_ID) || 41999655,
+      contract_no: Number(contractNo),
       delivery_office_name: addr.city || 'Delivery Office',
-      destination_pin: addr.postalCode || '110001',
+      destination_pin: addr.postalCode || '682011',
       booking_datetime: nowStr,
       channel_type: 'E',
       user_type: 'R',
@@ -319,6 +402,9 @@ export async function createIndiaPostShippingLabel(
           success: true,
           barcode,
           serviceType,
+          contractNo,
+          bookingMode: 'live_api',
+          remainingCount,
           pdfBase64: base64,
           isSimulated: false,
         };
@@ -328,22 +414,38 @@ export async function createIndiaPostShippingLabel(
           success: true,
           barcode,
           serviceType,
+          contractNo,
+          bookingMode: 'live_api',
+          remainingCount,
           pdfBase64: data.pdf_base64 || data.label || undefined,
           isSimulated: false,
         };
       }
     }
-  } catch (err: any) {
-    console.warn('[India Post Label] Remote call failed, using high-res A6 template:', err?.message);
-  }
 
-  // Graceful fallback for Sandbox / testing mode
-  return {
-    success: true,
-    barcode,
-    serviceType,
-    isSimulated: true,
-  };
+    return {
+      success: true,
+      barcode,
+      serviceType,
+      contractNo,
+      bookingMode: 'barcode_pool',
+      remainingCount,
+      isSimulated: false,
+      apiWarning: `Official barcode ${barcode} assigned from pool, but CEPT API returned HTTP ${res.status}. Ready for counter scan at NHS Kochi.`,
+    };
+  } catch (err: any) {
+    console.warn('[India Post Label] Live CEPT API call failed:', err?.message);
+    return {
+      success: true,
+      barcode,
+      serviceType,
+      contractNo,
+      bookingMode: 'barcode_pool',
+      remainingCount,
+      isSimulated: false,
+      apiWarning: `Official barcode ${barcode} assigned from pool (CEPT API unreachable: ${err?.message || 'timeout'}). Ready for counter scan at NHS Kochi.`,
+    };
+  }
 }
 
 /**
@@ -351,6 +453,15 @@ export async function createIndiaPostShippingLabel(
  */
 export async function trackIndiaPostArticles(barcodes: string[]) {
   const token = await getIndiaPostAccessToken();
+  if (!token) {
+    return {
+      status_code: 503,
+      success: false,
+      error: 'India Post live tracking API credentials are not configured yet.',
+      data: [],
+    };
+  }
+
   try {
     const res = await fetch(`${BASE_URL}/v1/tracking/bulk`, {
       method: 'POST',
@@ -370,45 +481,33 @@ export async function trackIndiaPostArticles(barcodes: string[]) {
   }
 
   return {
-    status_code: 200,
-    success: true,
-    data: barcodes.map((b) => ({
-      booking_details: {
-        article_number: b,
-        article_type: b.startsWith('BP') ? 'BUSINESS_PARCEL' : 'SP_INLAND_PARCEL',
-      },
-      tracking_details: [
-        {
-          date: new Date().toISOString(),
-          time: new Date().toLocaleTimeString(),
-          office: STORE_SENDER_CONFIG.bookingOfficeName,
-          event: 'Item Booked',
-        },
-      ],
-      del_status: { del_status: 'in transit' },
-    })),
+    status_code: 502,
+    success: false,
+    error: 'Could not reach India Post tracking API.',
+    data: [],
   };
 }
 
 /**
  * 5. Pincode Search API
- * Validates PIN and provides Post Office details / Office IDs
  */
 export async function searchIndiaPostPincode(pincode: string) {
   const token = await getIndiaPostAccessToken();
-  try {
-    const res = await fetch(`${BASE_URL}/v1/pincode-search?pincode=${pincode}`, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/json',
-      },
-    });
-    if (res.ok) {
-      return await res.json();
+  if (token) {
+    try {
+      const res = await fetch(`${BASE_URL}/v1/pincode-search?pincode=${pincode}`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+        },
+      });
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (err) {
+      console.warn('[India Post Pincode] Error querying pincode:', err);
     }
-  } catch (err) {
-    console.warn('[India Post Pincode] Error querying pincode:', err);
   }
 
   return [
@@ -456,62 +555,76 @@ export async function bookIndiaPostArticles(
 ) {
   const token = await getIndiaPostAccessToken();
   const cId = customId || CUSTOMER_ID;
-  const contractId = CONTRACT_ID;
 
-  const articles = items.map((it) => ({
-    bulk_customer_id: String(cId),
-    contract_id: String(contractId),
-    barcode_no: it.barcode_no,
-    pickup_or_dropoff: it.pickup_or_dropoff || 'dropoff',
-    pickup_dropoff_office_id: it.pickup_dropoff_office_id || 21360012,
-    article_type: it.article_type || 'SP_INLAND_PARCEL',
-    physical_weight: it.physical_weight || 500,
-    shape_of_article: 'NROL',
-    length: String(it.length || 20),
-    breadth_diameter: String(it.breadth_diameter || 15),
-    height: String(it.height || 3),
-    priority_flag: '',
-    delivery_instruction: '',
-    delivery_slot: '',
-    instruction_rts: '',
-    sender_name: STORE_SENDER_CONFIG.name,
-    sender_company: STORE_SENDER_CONFIG.name,
-    sender_add_line_1: STORE_SENDER_CONFIG.addressLine1,
-    sender_add_line_2: STORE_SENDER_CONFIG.addressLine2,
-    sender_city: STORE_SENDER_CONFIG.city,
-    sender_state: STORE_SENDER_CONFIG.state,
-    sender_pincode: STORE_SENDER_CONFIG.pincode,
-    sender_emailid: STORE_SENDER_CONFIG.email,
-    sender_alt_contact: '',
-    sender_kyc: '',
-    sender_tax_reference: '',
-    receiver_name: it.recipient_name,
-    receiver_company: '',
-    receiver_add_line_1: it.recipient_address1.slice(0, 80),
-    receiver_add_line_2: (it.recipient_address2 || '').slice(0, 80),
-    receiver_city: it.recipient_city,
-    receiver_state: it.recipient_state || '',
-    receiver_pincode: it.recipient_pincode,
-    receiver_emailid: '',
-    receiver_alt_contact: '',
-    receiver_kyc: '',
-    receiver_tax_reference: '',
-    alt_address_flag: 'FALSE',
-    pickup_address_flag: 'FALSE',
-    drop_off_pincode: STORE_SENDER_CONFIG.pincode,
-    sender_mobile_no: STORE_SENDER_CONFIG.mobile,
-    receiver_mobile_no: it.recipient_mobile.replace(/[^0-9]/g, '').slice(-10),
-    prepayment_code: '',
-    value_of_prepayment: 0,
-    codr_cod: '',
-    value_for_codr_cod: '',
-    insurance_type: '',
-    value_of_insurance: 0,
-    ack: 'FALSE',
-    reg: 'FALSE',
-    otp: 'FALSE',
-    bulk_reference: it.bulk_reference || '',
-  }));
+  if (!token) {
+    return {
+      success: false,
+      error:
+        'India Post live bulk booking API credentials (INDIAPOST_USERNAME / INDIAPOST_PASSWORD) are not configured yet.',
+    };
+  }
+
+  const articles = items.map((it) => {
+    const articleType = it.article_type || 'SP_INLAND_PARCEL';
+    const contractId = getIndiaPostContractNo(
+      articleType === 'BUSINESS_PARCEL' ? 'BP' : 'SP'
+    );
+
+    return {
+      bulk_customer_id: String(cId),
+      contract_id: String(contractId),
+      barcode_no: it.barcode_no,
+      pickup_or_dropoff: it.pickup_or_dropoff || 'dropoff',
+      pickup_dropoff_office_id: it.pickup_dropoff_office_id || 21360012,
+      article_type: articleType,
+      physical_weight: it.physical_weight || 500,
+      shape_of_article: 'NROL',
+      length: String(it.length || 20),
+      breadth_diameter: String(it.breadth_diameter || 15),
+      height: String(it.height || 3),
+      priority_flag: '',
+      delivery_instruction: '',
+      delivery_slot: '',
+      instruction_rts: '',
+      sender_name: STORE_SENDER_CONFIG.name,
+      sender_company: STORE_SENDER_CONFIG.name,
+      sender_add_line_1: STORE_SENDER_CONFIG.addressLine1,
+      sender_add_line_2: STORE_SENDER_CONFIG.addressLine2,
+      sender_city: STORE_SENDER_CONFIG.city,
+      sender_state: STORE_SENDER_CONFIG.state,
+      sender_pincode: STORE_SENDER_CONFIG.pincode,
+      sender_emailid: STORE_SENDER_CONFIG.email,
+      sender_alt_contact: '',
+      sender_kyc: '',
+      sender_tax_reference: '',
+      receiver_name: it.recipient_name,
+      receiver_company: '',
+      receiver_add_line_1: it.recipient_address1.slice(0, 80),
+      receiver_add_line_2: (it.recipient_address2 || '').slice(0, 80),
+      receiver_city: it.recipient_city,
+      receiver_state: it.recipient_state || '',
+      receiver_pincode: it.recipient_pincode,
+      receiver_emailid: '',
+      receiver_alt_contact: '',
+      receiver_kyc: '',
+      receiver_tax_reference: '',
+      alt_address_flag: 'FALSE',
+      pickup_address_flag: 'FALSE',
+      drop_off_pincode: STORE_SENDER_CONFIG.pincode,
+      sender_mobile_no: STORE_SENDER_CONFIG.mobile,
+      receiver_mobile_no: it.recipient_mobile.replace(/[^0-9]/g, '').slice(-10),
+      prepayment_code: '',
+      value_of_prepayment: 0,
+      codr_cod: '',
+      value_for_codr_cod: '',
+      insurance_type: '',
+      value_of_insurance: 0,
+      ack: 'FALSE',
+      reg: 'FALSE',
+      otp: 'FALSE',
+      bulk_reference: it.bulk_reference || '',
+    };
+  });
 
   try {
     const res = await fetch(`${BASE_URL}/process-articles/${cId}`, {
@@ -527,28 +640,16 @@ export async function bookIndiaPostArticles(
     if (res.ok) {
       return await res.json();
     }
-  } catch (err) {
-    console.warn('[India Post Booking] Error booking articles:', err);
-  }
 
-  return {
-    success: true,
-    batch_id: `batch_${cId}_${Date.now()}`,
-    custom_id: cId,
-    total: articles.length,
-    processed: articles.length,
-    valid_articles: articles.map((a, idx) => ({
-      barcode_no: a.barcode_no,
-      index: idx,
-      timestamp: new Date().toISOString(),
-      calculated_tariff: 64,
-      currency: 'INR',
-    })),
-    error_articles: [],
-    summary: {
-      success_count: articles.length,
-      error_count: 0,
-      total_tariff_amount: articles.length * 64,
-    },
-  };
+    return {
+      success: false,
+      error: `India Post bulk booking API rejected request with HTTP ${res.status}`,
+    };
+  } catch (err: any) {
+    console.warn('[India Post Booking] Error booking articles:', err);
+    return {
+      success: false,
+      error: err?.message || 'Failed to reach India Post bulk booking API.',
+    };
+  }
 }

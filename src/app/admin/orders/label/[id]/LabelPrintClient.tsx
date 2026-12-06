@@ -10,6 +10,9 @@ interface LabelPrintClientProps {
   order: Order;
   addr: ShippingAddress;
   trackingBarcode: string;
+  isOfficialBarcode: boolean;
+  contractNo: string;
+  allocationNotice?: string | null;
   isSpeedPost: boolean;
   serviceLabel: string;
   sender: typeof STORE_SENDER_CONFIG;
@@ -19,6 +22,9 @@ export default function LabelPrintClient({
   order,
   addr,
   trackingBarcode,
+  isOfficialBarcode,
+  contractNo,
+  allocationNotice,
   isSpeedPost,
   serviceLabel,
   sender,
@@ -141,6 +147,13 @@ export default function LabelPrintClient({
         </button>
       </div>
 
+      {/* Allocation Warning (shown only on screen if unpaid or pool exhausted) */}
+      {allocationNotice && (
+        <div className="no-print mb-4 max-w-2xl w-full bg-amber-50 border border-amber-400 text-amber-950 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-xs">
+          ⚠️ {allocationNotice}
+        </div>
+      )}
+
       {/* ══════════════════════════════════════════════════════════════════ */}
       {/* 1. FORMAT: A6 THERMAL LABEL (100mm x 150mm)                      */}
       {/* ══════════════════════════════════════════════════════════════════ */}
@@ -198,20 +211,28 @@ export default function LabelPrintClient({
           </div>
 
           {/* Barcode Section */}
-          <div className="border-b-2 border-black pb-1.5 mb-1.5 text-center">
-            <div className="flex justify-center items-center py-1">
-              <BarcodeSvg
-                value={trackingBarcode}
-                width={2}
-                height={46}
-                className="w-full max-w-[280px] h-12"
-              />
-            </div>
-            <span className="text-[15px] font-mono font-black tracking-widest block text-black mt-0.5">
-              {trackingBarcode}
-            </span>
+          <div className="border-b-2 border-black pb-1.5 mb-1.5 text-center bg-white">
+            {isOfficialBarcode && trackingBarcode ? (
+              <>
+                <div className="flex justify-center items-center py-1 bg-white">
+                  <BarcodeSvg
+                    value={trackingBarcode}
+                    width={2}
+                    height={56}
+                    margin={14}
+                  />
+                </div>
+                <span className="text-[15px] font-mono font-black tracking-widest block text-black mt-0.5">
+                  {trackingBarcode}
+                </span>
+              </>
+            ) : (
+              <div className="my-1.5 py-2 px-2 border-2 border-dashed border-black bg-amber-50 text-black text-[10px] font-black uppercase tracking-wide">
+                UNPAID / NO OFFICIAL INDIA POST BARCODE ASSIGNED
+              </div>
+            )}
             <span className="text-[10px] text-gray-700 font-mono font-bold block mt-0.5">
-              Ref: {order.order_number}
+              Ref: {order.order_number} &middot; Contract: {contractNo}
             </span>
           </div>
 
@@ -374,24 +395,36 @@ export default function LabelPrintClient({
 
             {/* Barcode Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center border-b-2 border-black pb-3 mb-3">
-              <div className="text-center sm:text-left">
-                <div className="flex justify-start items-center py-1">
-                  <BarcodeSvg
-                    value={trackingBarcode}
-                    width={2}
-                    height={46}
-                    className="w-full max-w-[260px] h-12"
-                  />
-                </div>
-                <span className="text-[15px] font-mono font-black tracking-widest block text-black">
-                  {trackingBarcode}
-                </span>
+              <div className="text-center sm:text-left bg-white">
+                {isOfficialBarcode && trackingBarcode ? (
+                  <>
+                    <div className="flex justify-start items-center py-1 bg-white">
+                      <BarcodeSvg
+                        value={trackingBarcode}
+                        width={2}
+                        height={56}
+                        margin={14}
+                      />
+                    </div>
+                    <span className="text-[15px] font-mono font-black tracking-widest block text-black">
+                      {trackingBarcode}
+                    </span>
+                  </>
+                ) : (
+                  <div className="my-1.5 py-2 px-3 border-2 border-dashed border-black bg-amber-50 text-black text-[10px] font-black uppercase tracking-wide">
+                    UNPAID / NO OFFICIAL INDIA POST BARCODE ASSIGNED
+                  </div>
+                )}
               </div>
 
               <div className="bg-[#FAF8F5] border border-[#E2D5C7] p-2.5 rounded-xs text-[11px] space-y-1">
                 <div className="flex justify-between">
                   <span className="text-gray-600">Order Reference:</span>
                   <strong className="font-mono">{order.order_number}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600">Contract No:</span>
+                  <strong className="font-mono">{contractNo}</strong>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-600">Booking Date:</span>
@@ -520,11 +553,11 @@ export default function LabelPrintClient({
               <div className="space-y-1.5">
                 <div>
                   <span className="text-[9px] uppercase tracking-wider text-gray-500 block">Article Consignment No:</span>
-                  <strong className="text-[14px] font-mono font-black text-black block">{trackingBarcode}</strong>
+                  <strong className="text-[14px] font-mono font-black text-black block">{trackingBarcode || 'NOT ASSIGNED'}</strong>
                 </div>
                 <div>
-                  <span className="text-[9px] uppercase tracking-wider text-gray-500 block">Order Ref:</span>
-                  <span className="font-mono font-semibold">{order.order_number}</span>
+                  <span className="text-[9px] uppercase tracking-wider text-gray-500 block">Contract / Order Ref:</span>
+                  <span className="font-mono font-semibold">{contractNo} &middot; {order.order_number}</span>
                 </div>
                 <div>
                   <span className="text-[9px] uppercase tracking-wider text-gray-500 block">Booking Office:</span>

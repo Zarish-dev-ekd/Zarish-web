@@ -1,4 +1,8 @@
 import type { ShippingAddress } from '@/lib/types';
+import {
+  DEFAULT_INDIAPOST_BARCODE_POOLS,
+  isValidOfficialIndiaPostBarcode,
+} from './indiapost-barcodes';
 
 export type ShippingCarrier = 'india-post' | 'dtdc' | 'unknown';
 export type IndiaPostServiceType = 'SP' | 'BP';
@@ -84,10 +88,10 @@ export function getIndiaPostServiceType(
 
   // Fallback for legacy orders without saved checkout deliveryMethod metadata
   const code = (trackingNumber || '').trim().toUpperCase();
-  if (code.startsWith('SP') || code.startsWith('ET')) {
+  if (code.startsWith('SP') || code.startsWith('E')) {
     return 'SP';
   }
-  if (code.startsWith('BP') || code.startsWith('CB') || code.startsWith('CP')) {
+  if (code.startsWith('BP') || code.startsWith('C')) {
     return 'BP';
   }
 
@@ -96,26 +100,34 @@ export function getIndiaPostServiceType(
 }
 
 /**
- * Computes consistent label metadata (barcode, service badge, parsed address)
+ * Computes consistent label metadata (barcode, service badge, contract number, parsed address)
  * shared by both single-order and bulk India Post label print pages.
+ *
+ * IMPORTANT: Never fabricates fake 12-character SP/BP barcodes. Only genuine 13-character
+ * official India Post UPU S10 barcodes (e.g. CX075310540IN or EY593396903IN) are rendered.
  */
 export function resolveIndiaPostLabelMeta(params: {
   address: ShippingAddressValue;
   orderNumber?: string | null;
   trackingNumber?: string | null;
+  contractNo?: string | null;
 }): {
   addr: ShippingAddress;
   serviceType: IndiaPostServiceType;
   isSpeedPost: boolean;
   serviceLabel: 'SPEED POST' | 'BUSINESS PARCEL';
   trackingBarcode: string;
+  isOfficialBarcode: boolean;
+  contractNo: string;
 } {
   const addr = parseShippingAddress(params.address) as ShippingAddress;
   const serviceType = getIndiaPostServiceType(addr, params.trackingNumber);
   const isSpeedPost = serviceType === 'SP';
-  const cleanNum = (params.orderNumber || '').replace(/[^0-9]/g, '').padStart(8, '0').slice(-8);
-  const trimmedTracking = (params.trackingNumber || '').trim();
-  const trackingBarcode = trimmedTracking || `${serviceType}${cleanNum}IN`;
+  const trimmedTracking = (params.trackingNumber || '').trim().toUpperCase();
+  const isOfficialBarcode = isValidOfficialIndiaPostBarcode(trimmedTracking);
+  const trackingBarcode = isOfficialBarcode ? trimmedTracking : '';
+  const contractNo =
+    (params.contractNo || '').trim() || DEFAULT_INDIAPOST_BARCODE_POOLS[serviceType].contractNo;
 
   return {
     addr,
@@ -123,5 +135,7 @@ export function resolveIndiaPostLabelMeta(params: {
     isSpeedPost,
     serviceLabel: isSpeedPost ? 'SPEED POST' : 'BUSINESS PARCEL',
     trackingBarcode,
+    isOfficialBarcode,
+    contractNo,
   };
 }

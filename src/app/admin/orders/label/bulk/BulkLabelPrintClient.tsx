@@ -11,6 +11,8 @@ export interface BulkLabelItem {
   order: Order;
   addr: ShippingAddress;
   trackingBarcode: string;
+  isOfficialBarcode: boolean;
+  contractNo: string;
   isSpeedPost: boolean;
   serviceLabel: string;
   customerName: string;
@@ -21,11 +23,17 @@ export interface BulkLabelItem {
 interface BulkLabelPrintClientProps {
   items: BulkLabelItem[];
   sender: typeof STORE_SENDER_CONFIG;
+  newlyAllocatedCount?: number;
+  skippedUnpaidCount?: number;
+  poolError?: string | null;
 }
 
 export default function BulkLabelPrintClient({
   items,
   sender,
+  newlyAllocatedCount = 0,
+  skippedUnpaidCount = 0,
+  poolError = null,
 }: BulkLabelPrintClientProps) {
   const [paperFormat, setPaperFormat] = useState<'a6' | 'a4'>('a6');
   const [hasPrinted, setHasPrinted] = useState(false);
@@ -34,8 +42,65 @@ export default function BulkLabelPrintClient({
   const [shipError, setShipError] = useState<string | null>(null);
 
   const unshippedItems = items.filter(
-    (it) => !['shipped', 'delivered', 'cancelled'].includes((it.order.order_status || '').toLowerCase())
+    (it) =>
+      it.isOfficialBarcode &&
+      !['shipped', 'delivered', 'cancelled'].includes((it.order.order_status || '').toLowerCase())
   );
+
+  const officialItems = items.filter((it) => it.isOfficialBarcode && Boolean(it.trackingBarcode));
+
+  const handleDownloadCsvManifest = () => {
+    const escapeCsv = (val: unknown) => {
+      const s = String(val ?? '').replace(/\r?\n/g, ' ').trim();
+      return /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+
+    const headers = [
+      'Sl No',
+      'Article Number',
+      'Service Type',
+      'Contract No',
+      'Customer ID',
+      'Order Ref',
+      'Recipient Name',
+      'Address Line 1',
+      'Address Line 2',
+      'City',
+      'State',
+      'Pincode',
+      'Recipient Mobile',
+      'Declared Value (INR)',
+      'Booking Date',
+    ];
+
+    const rows = officialItems.map((it, idx) => [
+      idx + 1,
+      it.trackingBarcode,
+      it.isSpeedPost ? 'SP_INLAND_PARCEL' : 'BUSINESS_PARCEL',
+      it.contractNo,
+      '1511058312',
+      it.order.order_number,
+      it.customerName,
+      it.addr.addressLine1 || '',
+      it.addr.addressLine2 || '',
+      it.addr.city || '',
+      it.addr.state || '',
+      it.addr.postalCode || '',
+      (it.customerPhone || '').replace(/[^0-9]/g, '').slice(-10),
+      it.order.total_amount,
+      it.bookingDate,
+    ]);
+
+    const csv = [headers, ...rows].map((r) => r.map(escapeCsv).join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const todayStr = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `ZARISH-IndiaPost-Manifest-${todayStr}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const handleMarkBatchShipped = async () => {
     if (unshippedItems.length === 0 || markedShippedDone) return;
@@ -189,6 +254,17 @@ export default function BulkLabelPrintClient({
 
         {/* Action Buttons */}
         <div className="flex items-center gap-2 flex-wrap">
+          {officialItems.length > 0 && (
+            <button
+              type="button"
+              onClick={handleDownloadCsvManifest}
+              className="px-3.5 py-2 rounded-lg border border-[#D8C8BA] bg-white hover:bg-[#FAF6F0] text-[#2C241E] text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
+              title="Download CSV dispatch manifest with official CX/EY article numbers for NHS Kochi Post Office"
+            >
+              <span>📥</span>
+              <span>CSV Manifest</span>
+            </button>
+          )}
           {unshippedItems.length > 0 && (
             <button
               type="button"
@@ -229,6 +305,29 @@ export default function BulkLabelPrintClient({
         </div>
       </div>
 
+      {/* Official Barcode Pool Status Banner */}
+      {poolError && (
+        <div className="no-print mb-4 max-w-4xl w-full bg-red-50 border border-red-300 text-red-900 rounded-xl px-4 py-2.5 text-xs font-semibold">
+          ⚠️ {poolError}
+        </div>
+      )}
+
+      {(newlyAllocatedCount > 0 || skippedUnpaidCount > 0) && (
+        <div className="no-print mb-4 max-w-4xl w-full bg-[#FAF6F0] border border-[#DFD2C3] text-[#2C241E] rounded-xl px-4 py-2.5 text-xs flex items-center justify-between gap-3 flex-wrap shadow-xs">
+          <span>
+            📮 <strong>Official India Post Barcodes Ready:</strong>{' '}
+            {newlyAllocatedCount > 0
+              ? `Assigned ${newlyAllocatedCount} new official CX/EY barcode(s) from your India Post pool and saved to orders.`
+              : `Reusing saved official CX/EY barcodes (zero barcodes wasted).`}
+            {skippedUnpaidCount > 0 && (
+              <span className="text-amber-800 font-semibold">
+                {' '}· Skipped {skippedUnpaidCount} unpaid order(s) so purchased barcodes aren&apos;t wasted.
+              </span>
+            )}
+          </span>
+        </div>
+      )}
+
       {/* Post-print helper banner so team remembers to clear Ready to Ship queue */}
       {hasPrinted && unshippedItems.length > 0 && !markedShippedDone && (
         <div className="no-print mb-5 max-w-4xl w-full bg-emerald-50 border border-emerald-300 text-emerald-950 rounded-xl px-4 py-2.5 text-xs flex items-center justify-between gap-3 flex-wrap shadow-xs">
@@ -247,7 +346,7 @@ export default function BulkLabelPrintClient({
       {/* ─── BULK LABELS CONTAINER ─── */}
       <div className="w-full flex flex-col items-center gap-8 print:gap-0 print:block">
         {items.map((it, idx) => {
-          const { order, addr, trackingBarcode, isSpeedPost, serviceLabel, customerName, customerPhone, bookingDate } = it;
+          const { order, addr, trackingBarcode, isOfficialBarcode, contractNo, isSpeedPost, serviceLabel, customerName, customerPhone, bookingDate } = it;
           const { streetLine, cityStateLine } = formatLabelAddressLines(addr);
 
           if (paperFormat === 'a6') {
@@ -305,20 +404,28 @@ export default function BulkLabelPrintClient({
                 </div>
 
                 {/* Barcode Section */}
-                <div className="border-b-2 border-black pb-1.5 mb-1.5 text-center">
-                  <div className="flex justify-center items-center py-1">
-                    <BarcodeSvg
-                      value={trackingBarcode}
-                      width={2}
-                      height={46}
-                      className="w-full max-w-[280px] h-12"
-                    />
-                  </div>
-                  <span className="text-[15px] font-mono font-black tracking-widest block text-black mt-0.5">
-                    {trackingBarcode}
-                  </span>
+                <div className="border-b-2 border-black pb-1.5 mb-1.5 text-center bg-white">
+                  {isOfficialBarcode && trackingBarcode ? (
+                    <>
+                      <div className="flex justify-center items-center py-1 bg-white">
+                        <BarcodeSvg
+                          value={trackingBarcode}
+                          width={2}
+                          height={56}
+                          margin={14}
+                        />
+                      </div>
+                      <span className="text-[15px] font-mono font-black tracking-widest block text-black mt-0.5">
+                        {trackingBarcode}
+                      </span>
+                    </>
+                  ) : (
+                    <div className="my-1.5 py-2 px-2 border-2 border-dashed border-black bg-amber-50 text-black text-[10px] font-black uppercase tracking-wide">
+                      UNPAID / NO OFFICIAL INDIA POST BARCODE ASSIGNED
+                    </div>
+                  )}
                   <span className="text-[10px] text-gray-700 font-mono font-bold block mt-0.5">
-                    Ref: {order.order_number}
+                    Ref: {order.order_number} &middot; Contract: {contractNo}
                   </span>
                 </div>
 
@@ -480,24 +587,36 @@ export default function BulkLabelPrintClient({
 
                 {/* Barcode Grid */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center border-b-2 border-black pb-3 mb-3">
-                  <div className="text-center sm:text-left">
-                    <div className="flex justify-start items-center py-1">
-                      <BarcodeSvg
-                        value={trackingBarcode}
-                        width={2}
-                        height={46}
-                        className="w-full max-w-[260px] h-12"
-                      />
-                    </div>
-                    <span className="text-[15px] font-mono font-black tracking-widest block text-black">
-                      {trackingBarcode}
-                    </span>
+                  <div className="text-center sm:text-left bg-white">
+                    {isOfficialBarcode && trackingBarcode ? (
+                      <>
+                        <div className="flex justify-start items-center py-1 bg-white">
+                          <BarcodeSvg
+                            value={trackingBarcode}
+                            width={2}
+                            height={56}
+                            margin={14}
+                          />
+                        </div>
+                        <span className="text-[15px] font-mono font-black tracking-widest block text-black">
+                          {trackingBarcode}
+                        </span>
+                      </>
+                    ) : (
+                      <div className="my-1.5 py-2 px-3 border-2 border-dashed border-black bg-amber-50 text-black text-[10px] font-black uppercase tracking-wide">
+                        UNPAID / NO OFFICIAL INDIA POST BARCODE ASSIGNED
+                      </div>
+                    )}
                   </div>
 
                   <div className="bg-[#FAF8F5] border border-[#E2D5C7] p-2.5 rounded-xs text-[11px] space-y-1">
                     <div className="flex justify-between">
                       <span className="text-gray-600">Order Reference:</span>
                       <strong className="font-mono">{order.order_number}</strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-600">Contract No:</span>
+                      <strong className="font-mono">{contractNo}</strong>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-gray-600">Booking Date:</span>
@@ -623,11 +742,11 @@ export default function BulkLabelPrintClient({
                   <div className="space-y-1.5">
                     <div>
                       <span className="text-[9px] uppercase tracking-wider text-gray-500 block">Article Consignment No:</span>
-                      <strong className="text-[14px] font-mono font-black text-black block">{trackingBarcode}</strong>
+                      <strong className="text-[14px] font-mono font-black text-black block">{trackingBarcode || 'NOT ASSIGNED'}</strong>
                     </div>
                     <div>
-                      <span className="text-[9px] uppercase tracking-wider text-gray-500 block">Order Ref:</span>
-                      <span className="font-mono font-semibold">{order.order_number}</span>
+                      <span className="text-[9px] uppercase tracking-wider text-gray-500 block">Contract / Order Ref:</span>
+                      <span className="font-mono font-semibold">{contractNo} &middot; {order.order_number}</span>
                     </div>
                     <div>
                       <span className="text-[9px] uppercase tracking-wider text-gray-500 block">Booking Office:</span>

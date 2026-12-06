@@ -16,6 +16,10 @@ import {
   type ShippingSenderInfo,
 } from '@/lib/shipping-sender';
 import { saveLocalStockBadgeConfig } from '@/lib/stock-badge-settings';
+import {
+  formatUpuS10Barcode,
+  type IndiaPostBarcodePoolSummary,
+} from '@/lib/indiapost-barcodes';
 
 function SettingsContent() {
   const searchParams = useSearchParams();
@@ -64,6 +68,42 @@ function SettingsContent() {
   const [senderSubmitting, setSenderSubmitting] = useState(false);
   const [senderSuccess, setSenderSuccess] = useState<string | null>(null);
   const [senderError, setSenderError] = useState<string | null>(null);
+
+  // India Post Official Barcode Pools State (CX Business Parcel + EY Speed Post)
+  const [ipPools, setIpPools] = useState<{
+    BP: IndiaPostBarcodePoolSummary;
+    SP: IndiaPostBarcodePoolSummary;
+  } | null>(null);
+  const [ipLiveApiConfigured, setIpLiveApiConfigured] = useState(false);
+  const [ipPoolDrafts, setIpPoolDrafts] = useState<
+    Record<
+      'BP' | 'SP',
+      {
+        prefix: string;
+        contractNo: string;
+        startSerial: string;
+        endSerial: string;
+        nextSerial: string;
+      }
+    >
+  >({
+    BP: {
+      prefix: 'CX',
+      contractNo: '41177372',
+      startSerial: '7531054',
+      endSerial: '7536053',
+      nextSerial: '7531054',
+    },
+    SP: {
+      prefix: 'EY',
+      contractNo: '41999655',
+      startSerial: '59339690',
+      endSerial: '59344689',
+      nextSerial: '59339690',
+    },
+  });
+  const [savingIpPool, setSavingIpPool] = useState<'BP' | 'SP' | null>(null);
+  const [ipPoolMsg, setIpPoolMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Live preview interactive state
   const [previewState, setPreviewState] = useState<'kerala' | 'other'>('kerala');
@@ -125,7 +165,82 @@ function SettingsContent() {
         }
       })
       .catch(() => {});
+
+    // Load India Post Official Barcode Pools
+    fetch('/api/admin/shipping/indiapost/barcodes', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.success && data?.pools) {
+          setIpPools(data.pools);
+          setIpLiveApiConfigured(Boolean(data.liveApiConfigured));
+          setIpPoolDrafts({
+            BP: {
+              prefix: data.pools.BP.prefix,
+              contractNo: data.pools.BP.contractNo,
+              startSerial: String(data.pools.BP.startSerial),
+              endSerial: String(data.pools.BP.endSerial),
+              nextSerial: String(data.pools.BP.nextSerial),
+            },
+            SP: {
+              prefix: data.pools.SP.prefix,
+              contractNo: data.pools.SP.contractNo,
+              startSerial: String(data.pools.SP.startSerial),
+              endSerial: String(data.pools.SP.endSerial),
+              nextSerial: String(data.pools.SP.nextSerial),
+            },
+          });
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const handleSaveIpBarcodePool = async (serviceType: 'BP' | 'SP') => {
+    try {
+      setSavingIpPool(serviceType);
+      setIpPoolMsg(null);
+      const draft = ipPoolDrafts[serviceType];
+      const res = await fetch('/api/admin/shipping/indiapost/barcodes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          serviceType,
+          prefix: draft.prefix.trim().toUpperCase(),
+          contractNo: draft.contractNo.trim(),
+          startSerial: Number(draft.startSerial),
+          endSerial: Number(draft.endSerial),
+          nextSerial: Number(draft.nextSerial),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'Failed to update India Post barcode pool');
+      }
+      setIpPools(data.pools);
+      setIpPoolDrafts((prev) => ({
+        ...prev,
+        [serviceType]: {
+          prefix: data.pool.prefix,
+          contractNo: data.pool.contractNo,
+          startSerial: String(data.pool.startSerial),
+          endSerial: String(data.pool.endSerial),
+          nextSerial: String(data.pool.nextSerial),
+        },
+      }));
+      setIpPoolMsg({
+        type: 'success',
+        text: `Saved ${data.pool.label} (${data.pool.prefix}) barcode pool! Next barcode: ${
+          data.pool.nextBarcodePreview || 'EXHAUSTED'
+        } (${data.pool.remainingCount.toLocaleString()} remaining).`,
+      });
+    } catch (err: any) {
+      setIpPoolMsg({
+        type: 'error',
+        text: err?.message || 'Failed to save barcode pool settings',
+      });
+    } finally {
+      setSavingIpPool(null);
+    }
+  };
 
   // Load stock badge settings from API
   useEffect(() => {
@@ -1534,6 +1649,235 @@ function SettingsContent() {
                 </button>
               </div>
             </form>
+          </div>
+
+          {/* ────────── SECTION: INDIA POST OFFICIAL BARCODE POOLS (10,000 ALLOTTED) ────────── */}
+          <div
+            id="indiapost-barcodes"
+            className="bg-white border border-[#E8E0D5] rounded-xl p-5 sm:p-6 shadow-sm"
+          >
+            <div className="flex items-start justify-between gap-4 mb-4 pb-4 border-b border-[#E8E0D5] flex-wrap">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#FEF2F2] text-[#C4161C] border border-[#FECACA] flex items-center justify-center text-xl shrink-0">
+                  📮
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-[#2C241E] m-0">
+                    India Post Official Barcode Pools &middot; Customer ID 1511058312
+                  </h3>
+                  <p className="text-xs text-[#7A6F66] mt-0.5 m-0">
+                    Automatically assigns sequential 13-character UPU S10 check-digit barcodes from your allotted India Post portal series on every printed label.
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`text-[11px] font-bold px-2.5 py-1 rounded-full border ${
+                  ipLiveApiConfigured
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-[#FAF6F0] text-[#7B5B3A] border-[#E2D5C7]'
+                }`}
+              >
+                {ipLiveApiConfigured
+                  ? '● Live CEPT API + Official Pool Active'
+                  : '● Official Pool Mode (Counter Scan Ready)'}
+              </span>
+            </div>
+
+            {ipPoolMsg && (
+              <div
+                className={`mb-4 p-3 rounded-lg text-xs font-semibold ${
+                  ipPoolMsg.type === 'success'
+                    ? 'bg-[#E8F5E9] text-[#2E7D32]'
+                    : 'bg-[#FFEBEE] text-[#D32F2F]'
+                }`}
+              >
+                {ipPoolMsg.text}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {(['BP', 'SP'] as const).map((svc) => {
+                const pool = ipPools?.[svc];
+                const draft = ipPoolDrafts[svc];
+                const total = pool?.totalCount ?? 5000;
+                const used = pool?.usedCount ?? 0;
+                const remaining = pool?.remainingCount ?? 5000;
+                const pct = total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
+
+                let livePreview = pool?.nextBarcodePreview || '—';
+                try {
+                  const p = draft.prefix.trim().toUpperCase();
+                  const n = Number(draft.nextSerial);
+                  const e = Number(draft.endSerial);
+                  if (/^[A-Z]{2}$/.test(p) && Number.isInteger(n) && n >= 0 && n <= e) {
+                    livePreview = formatUpuS10Barcode(p, n);
+                  } else if (Number.isInteger(n) && n > e) {
+                    livePreview = 'EXHAUSTED';
+                  }
+                } catch {}
+
+                return (
+                  <div
+                    key={svc}
+                    className="rounded-xl border border-[#E8E0D5] bg-[#FAF8F5] p-4 flex flex-col justify-between gap-3"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <div>
+                          <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-[#2C241E] text-white">
+                            {svc === 'SP' ? 'SPEED POST' : 'BUSINESS PARCEL'}
+                          </span>
+                          <h4 className="text-sm font-bold text-[#2C241E] mt-1.5 m-0">
+                            {svc === 'SP'
+                              ? 'EMS Speed Post (Interstate / Express)'
+                              : 'Standard India Post Parcel (Kerala / Normal)'}
+                          </h4>
+                        </div>
+                        <div className="text-right">
+                          <div
+                            className={`text-lg font-black leading-none ${
+                              remaining < 50
+                                ? 'text-red-700'
+                                : remaining < 250
+                                ? 'text-amber-700'
+                                : 'text-emerald-700'
+                            }`}
+                          >
+                            {remaining.toLocaleString()}
+                          </div>
+                          <div className="text-[10px] font-semibold text-[#7A6F66] uppercase">
+                            of {total.toLocaleString()} left
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Progress Bar */}
+                      <div className="w-full h-2 rounded-full bg-[#E8E0D5] overflow-hidden mb-2">
+                        <div
+                          className={`h-full transition-all ${
+                            remaining < 50
+                              ? 'bg-red-600'
+                              : remaining < 250
+                              ? 'bg-amber-500'
+                              : 'bg-emerald-600'
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between text-[11px] text-[#5C4A3C] mb-3 flex-wrap gap-1">
+                        <span>
+                          Next barcode:{' '}
+                          <strong className="font-mono text-[#2C241E] bg-white px-1.5 py-0.5 rounded border border-[#E2D5C7]">
+                            {livePreview}
+                          </strong>
+                        </span>
+                        {pool?.lastAllocatedBarcode && (
+                          <span className="text-[10px] text-[#7A6F66] font-mono">
+                            Last: {pool.lastAllocatedBarcode}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5 text-xs">
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#7A6F66] uppercase mb-1">
+                            2-Letter Prefix
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={2}
+                            value={draft.prefix}
+                            onChange={(e) =>
+                              setIpPoolDrafts((prev) => ({
+                                ...prev,
+                                [svc]: { ...prev[svc], prefix: e.target.value.toUpperCase() },
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 border border-[#E2D5C7] rounded-lg bg-white font-mono font-bold text-[#2C241E]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#7A6F66] uppercase mb-1">
+                            Contract No
+                          </label>
+                          <input
+                            type="text"
+                            value={draft.contractNo}
+                            onChange={(e) =>
+                              setIpPoolDrafts((prev) => ({
+                                ...prev,
+                                [svc]: { ...prev[svc], contractNo: e.target.value },
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 border border-[#E2D5C7] rounded-lg bg-white font-mono font-semibold text-[#2C241E]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#7A6F66] uppercase mb-1">
+                            Start Serial
+                          </label>
+                          <input
+                            type="number"
+                            value={draft.startSerial}
+                            onChange={(e) =>
+                              setIpPoolDrafts((prev) => ({
+                                ...prev,
+                                [svc]: { ...prev[svc], startSerial: e.target.value },
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 border border-[#E2D5C7] rounded-lg bg-white font-mono text-[#2C241E]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#7A6F66] uppercase mb-1">
+                            End Serial
+                          </label>
+                          <input
+                            type="number"
+                            value={draft.endSerial}
+                            onChange={(e) =>
+                              setIpPoolDrafts((prev) => ({
+                                ...prev,
+                                [svc]: { ...prev[svc], endSerial: e.target.value },
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 border border-[#E2D5C7] rounded-lg bg-white font-mono text-[#2C241E]"
+                          />
+                        </div>
+                        <div className="col-span-2">
+                          <label className="block text-[10px] font-bold text-[#7A6F66] uppercase mb-1">
+                            Next Serial to Allocate (bump if stickers were used offline)
+                          </label>
+                          <input
+                            type="number"
+                            value={draft.nextSerial}
+                            onChange={(e) =>
+                              setIpPoolDrafts((prev) => ({
+                                ...prev,
+                                [svc]: { ...prev[svc], nextSerial: e.target.value },
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 border border-[#7B5B3A]/50 rounded-lg bg-white font-mono font-bold text-[#2C241E]"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={savingIpPool === svc}
+                      onClick={() => handleSaveIpBarcodePool(svc)}
+                      className="w-full py-2 rounded-lg bg-[#2C241E] hover:bg-[#43362A] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {savingIpPool === svc
+                        ? 'Saving Pool...'
+                        : `💾 Save ${svc === 'SP' ? 'Speed Post (EY)' : 'Business Parcel (CX)'} Pool`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           {/* Bottom Save Button */}
