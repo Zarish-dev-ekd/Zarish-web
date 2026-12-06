@@ -26,12 +26,12 @@ export async function GET(request: NextRequest) {
 
     const supabase = createAdminClient();
 
-    // 1. Determine date filter threshold
+    // 1. Determine date filter threshold (IST Asia/Kolkata for "today")
     let dateThreshold: string | null = null;
     const now = new Date();
     if (range === 'today') {
-      const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      dateThreshold = startOfDay.toISOString();
+      const todayISTDateStr = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      dateThreshold = new Date(`${todayISTDateStr}T00:00:00+05:30`).toISOString();
     } else if (range === '7d') {
       const past7 = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
       dateThreshold = past7.toISOString();
@@ -65,8 +65,14 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // 4. Calculate Analytics Metrics
-    const validOrders = (orders || []).filter((o: any) => o.order_status !== 'cancelled');
+    // 4. Calculate Analytics Metrics — strictly verified PAID & non-cancelled orders
+    // (Never count unpaid, pending, failed Razorpay attempts, or cancelled orders in revenue/units/buyers)
+    const validOrders = (orders || []).filter((o: any) => {
+      const orderStatus = String(o.order_status || '').trim().toLowerCase();
+      if (orderStatus === 'cancelled') return false;
+      const payStatus = String(o.payment_status || '').trim().toLowerCase();
+      return payStatus === 'paid' || payStatus === 'completed' || payStatus === 'captured';
+    });
 
     let totalRevenue = 0;
     let totalUnitsSold = 0;

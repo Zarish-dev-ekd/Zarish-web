@@ -252,7 +252,7 @@ export default function AdminAnalyticsPage() {
             {loading ? '...' : formatPrice(data?.summary.totalRevenue || 0)}
           </div>
           <div className="text-[11px] text-[#7A6F66] mt-1">
-            From {data?.summary.totalOrders || 0} completed orders
+            From {data?.summary.totalOrders || 0} verified paid orders
           </div>
         </div>
 
@@ -275,7 +275,7 @@ export default function AdminAnalyticsPage() {
           <div className="text-2xl sm:text-3xl font-bold text-[#2C241E] mt-1">
             {loading ? '...' : data?.summary.totalOrders || 0}
           </div>
-          <div className="text-[11px] text-[#7A6F66] mt-1">Placed orders</div>
+          <div className="text-[11px] text-[#7A6F66] mt-1">Verified paid orders</div>
         </div>
 
         {/* AOV */}

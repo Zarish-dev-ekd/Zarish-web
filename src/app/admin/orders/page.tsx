@@ -873,11 +873,15 @@ export default function AdminOrdersPage() {
     return true;
   });
 
-  const totalRevenue = orders
-    .filter((o) => o.payment_status?.toLowerCase() === 'paid')
-    .reduce((acc, o) => acc + Number(o.total_amount), 0);
+  const paidActiveOrders = orders.filter(
+    (o) =>
+      o.payment_status?.toLowerCase() === 'paid' &&
+      o.order_status?.toLowerCase() !== 'cancelled'
+  );
 
-  const paidCount = orders.filter((o) => o.payment_status?.toLowerCase() === 'paid').length;
+  const totalRevenue = paidActiveOrders.reduce((acc, o) => acc + Number(o.total_amount), 0);
+
+  const paidCount = paidActiveOrders.length;
   const pendingRazorpayCount = orders.filter(
     (o) => o.payment_status?.toLowerCase() !== 'paid' && Boolean(o.razorpay_order_id)
   ).length;
