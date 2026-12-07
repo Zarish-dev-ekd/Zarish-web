@@ -4,6 +4,10 @@ import { useState, useEffect } from 'react';
 import type { Product } from '@/lib/types';
 import { formatPrice, optimizeCloudinaryUrl } from '@/lib/utils';
 import {
+  buildProductShareUrl,
+  resolveProductImageForColor,
+} from '@/lib/order-item-display';
+import {
   IconX,
   IconCopy,
   IconCheck,
@@ -19,12 +23,14 @@ interface ProductShareModalProps {
   isOpen: boolean;
   onClose: () => void;
   product: Product;
+  selectedColor?: string | null;
 }
 
 export default function ProductShareModal({
   isOpen,
   onClose,
   product,
+  selectedColor = null,
 }: ProductShareModalProps) {
   const [copied, setCopied] = useState(false);
   const [shareUrl, setShareUrl] = useState('');
@@ -32,10 +38,11 @@ export default function ProductShareModal({
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      setShareUrl(window.location.href);
+      const origin = window.location.origin || 'https://www.zarishbynehalamufeed.com';
+      setShareUrl(buildProductShareUrl(product.slug, selectedColor, null, origin));
       setSupportsNativeShare(typeof navigator !== 'undefined' && typeof navigator.share === 'function');
     }
-  }, [isOpen]);
+  }, [isOpen, product.slug, selectedColor]);
 
   // Lock body scroll and handle ESC key
   useEffect(() => {
@@ -56,10 +63,7 @@ export default function ProductShareModal({
 
   if (!isOpen) return null;
 
-  const primaryImage =
-    product.images?.find((img) => img.role === 'primary')?.secure_url ||
-    product.images?.[0]?.secure_url ||
-    '';
+  const primaryImage = resolveProductImageForColor(product.images, selectedColor);
 
   const handleCopyLink = async () => {
     if (!shareUrl) return;
@@ -84,8 +88,8 @@ export default function ProductShareModal({
     if (!supportsNativeShare) return;
     try {
       await navigator.share({
-        title: `${product.name} | ZARISH`,
-        text: `Discover ${product.name} at ZARISH by Nehala Mufeed`,
+        title: selectedColor ? `${product.name} (${selectedColor}) | ZARISH` : `${product.name} | ZARISH`,
+        text: `Discover ${product.name}${selectedColor ? ` in ${selectedColor}` : ''} at ZARISH by Nehala Mufeed`,
         url: shareUrl,
       });
       onClose();
@@ -94,7 +98,9 @@ export default function ProductShareModal({
     }
   };
 
-  const shareText = encodeURIComponent(`${product.name} | ZARISH: `);
+  const shareText = encodeURIComponent(
+    selectedColor ? `${product.name} (${selectedColor}) | ZARISH: ` : `${product.name} | ZARISH: `
+  );
   const encodedUrl = encodeURIComponent(shareUrl);
 
   const channels = [

@@ -307,6 +307,109 @@ export function resolveProductDisplayForSize(
 }
 
 /**
+ * Converts a color name into a clean URL segment for color-specific product links.
+ * Example: "Navy blue" -> "navy-blue", "Off white" -> "off-white"
+ */
+export function toColorSlug(colorName: string): string {
+  return colorName
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * Resolves a URL color slug (e.g. "navy-blue") back to the product's exact color name
+ * (e.g. "Navy blue") by inspecting active variants and tagged images.
+ */
+export function matchColorNameFromSlug(
+  product: Product,
+  colorSlug?: string | null
+): string | null {
+  const raw = (colorSlug || '').trim();
+  if (!raw) return null;
+
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+
+  const targetSlug = toColorSlug(decoded);
+  const targetLower = decoded.trim().toLowerCase();
+
+  const candidateNames = new Set<string>();
+  (product.variants || []).forEach((v) => {
+    if (v.color && v.color.trim()) {
+      candidateNames.add(v.color.trim());
+    }
+  });
+  (product.images || []).forEach((img) => {
+    if (img.color && img.color.trim()) {
+      candidateNames.add(img.color.trim());
+    } else if (img.alt_text) {
+      const m = img.alt_text.match(/\[Color:\s*([^\]]+)\]/i);
+      if (m?.[1]?.trim()) {
+        candidateNames.add(m[1].trim());
+      }
+    }
+  });
+
+  for (const name of candidateNames) {
+    if (name.toLowerCase() === targetLower || toColorSlug(name) === targetSlug) {
+      return name;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Builds a clean shareable product URL that gives WhatsApp / Instagram / Facebook
+ * a color-specific Open Graph preview image (e.g. /products/floral-cotton/navy-blue).
+ */
+export function buildProductShareUrl(
+  slug: string,
+  colorName?: string | null,
+  sizeName?: string | null,
+  origin = 'https://www.zarishbynehalamufeed.com'
+): string {
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  const colorSegment = colorName ? toColorSlug(colorName) : '';
+  const basePath = colorSegment
+    ? `${cleanOrigin}/products/${slug}/${colorSegment}`
+    : `${cleanOrigin}/products/${slug}`;
+
+  const cleanSize = (sizeName || '').trim();
+  if (cleanSize && cleanSize.toLowerCase() !== 'standard') {
+    return `${basePath}?size=${encodeURIComponent(cleanSize)}`;
+  }
+
+  return basePath;
+}
+
+/**
+ * Optimizes Cloudinary product image URLs for social/WhatsApp Open Graph previews
+ * (forces standard JPEG under WhatsApp's 300-600KB preview limit so previews always load crisply).
+ */
+export function optimizeOgImageUrl(rawUrl?: string | null): string {
+  const url = (rawUrl || '').trim();
+  if (!url) return 'https://www.zarishbynehalamufeed.com/og-image.jpg';
+
+  if (url.includes('res.cloudinary.com') && url.includes('/upload/')) {
+    const [prefix, rest] = url.split('/upload/');
+    if (prefix && rest) {
+      // Strip any existing transform segment before v123456...
+      const cleanedRest = rest.replace(/^[^/]*_,[^/]*\//, '');
+      return `${prefix}/upload/c_limit,w_1000,q_auto:good,f_jpg/${cleanedRest}`;
+    }
+  }
+
+  return url;
+}
+
+/**
  * Formats clean recipient address lines for shipping labels without double commas or stray separators.
  */
 export function formatLabelAddressLines(addr: Partial<ShippingAddress>): {

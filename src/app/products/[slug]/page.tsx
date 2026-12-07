@@ -14,6 +14,7 @@ import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 import ProductDetailView from '@/components/product/ProductDetailView';
 import ProductCard from '@/components/product/ProductCard';
+import { optimizeOgImageUrl } from '@/lib/order-item-display';
 
 export const revalidate = 60;
 
@@ -32,7 +33,7 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
   }
 
   const primaryImg = product.images?.find((img) => img.role === 'primary') || product.images?.[0];
-  const allImages = (product.images || []).map((img) => img.secure_url).filter(Boolean);
+  const primaryOgUrl = optimizeOgImageUrl(primaryImg?.secure_url);
   const canonicalUrl = `https://www.zarishbynehalamufeed.com/products/${slug}`;
   const metaDesc =
     product.short_description ||
@@ -51,13 +52,13 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
       url: canonicalUrl,
       siteName: 'ZARISH by Nehala Mufeed',
       type: 'website',
-      images: allImages.length > 0 ? allImages.map((url) => ({ url })) : [{ url: '/og-image.jpg' }],
+      images: [{ url: primaryOgUrl, alt: product.name }],
     },
     twitter: {
       card: 'summary_large_image',
       title: `${product.name} | ZARISH by Nehala Mufeed`,
       description: metaDesc,
-      images: primaryImg ? [primaryImg.secure_url] : ['/og-image.jpg'],
+      images: [primaryOgUrl],
       creator: '@zarishbynehala',
       site: '@zarishbynehala',
     },

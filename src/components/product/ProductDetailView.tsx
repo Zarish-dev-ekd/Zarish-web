@@ -13,19 +13,28 @@ import ProductShareModal from './ProductShareModal';
 import { useCart } from '@/context/CartContext';
 import type { Product, SiteSettings, ProductColor } from '@/lib/types';
 import { getProductBadge } from '@/lib/badges';
-import { resolveProductImageForColor } from '@/lib/order-item-display';
+import {
+  buildProductShareUrl,
+  resolveProductImageForColor,
+} from '@/lib/order-item-display';
 import { useStockBadgeConfig } from '@/lib/stock-badge-settings';
 
 interface ProductDetailViewProps {
   product: Product;
   settings: SiteSettings | null;
   colors?: ProductColor[];
+  initialColor?: string | null;
 }
 
-export default function ProductDetailView({ product, settings, colors = [] }: ProductDetailViewProps) {
+export default function ProductDetailView({
+  product,
+  settings,
+  colors = [],
+  initialColor = null,
+}: ProductDetailViewProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const urlColorParam = (searchParams.get('color') || '').trim();
+  const urlColorParam = (searchParams.get('color') || initialColor || '').trim();
   const urlSizeParam = (searchParams.get('size') || '').trim();
   const customBadge = getProductBadge(product);
   const stockBadgeConfig = useStockBadgeConfig();
@@ -390,10 +399,16 @@ export default function ProductDetailView({ product, settings, colors = [] }: Pr
       ? settings.social_whatsapp.replace(/[^0-9]/g, '')
       : '919562292945';
     const waNumber = rawNumber || '919562292945';
-    const currentUrl =
-      typeof window !== 'undefined'
-        ? window.location.href
-        : `https://www.zarishbynehalamufeed.com/products/${product.slug}`;
+    const origin =
+      typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : 'https://www.zarishbynehalamufeed.com';
+    const currentUrl = buildProductShareUrl(
+      product.slug,
+      selectedColor,
+      selectedSize,
+      origin
+    );
     const totalPrice = formatPrice(product.price * quantity);
 
     const message = [
@@ -1085,6 +1100,7 @@ export default function ProductDetailView({ product, settings, colors = [] }: Pr
         isOpen={isShareModalOpen}
         onClose={() => setIsShareModalOpen(false)}
         product={product}
+        selectedColor={selectedColor}
       />
 
       {/* Fullscreen High-Res Luxury Lightbox Modal */}
