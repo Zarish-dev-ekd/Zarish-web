@@ -4,6 +4,7 @@ import {
   getFilteredProducts,
   getCategories,
   getSizes,
+  getAllColors,
   getSiteSettings,
   getAnnouncements,
   getNavigationItems,
@@ -60,7 +61,7 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
   const onSale = resolvedParams.sale === 'true';
   const searchQuery = resolvedParams.q || resolvedParams.search;
 
-  const [products, categories, sizes, settings, announcements, navigationItems] = await Promise.all([
+  const [products, categories, sizes, colors, settings, announcements, navigationItems] = await Promise.all([
     getFilteredProducts({
       categorySlug,
       sizeSlug,
@@ -70,6 +71,7 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
     }),
     getCategories(),
     getSizes(),
+    getAllColors(),
     getSiteSettings(),
     getAnnouncements(),
     getNavigationItems(),
@@ -319,7 +321,12 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
         {products.length > 0 ? (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-6">
             {products.map((p) => (
-              <ProductCard key={p.id} product={p} />
+              <ProductCard
+                key={p.id}
+                product={p}
+                selectedSize={sizeSlug}
+                colors={colors}
+              />
             ))}
           </div>
         ) : (

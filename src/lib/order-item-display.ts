@@ -1,4 +1,4 @@
-import type { OrderItem, ProductImage, ShippingAddress } from '@/lib/types';
+import type { OrderItem, Product, ProductColor, ProductImage, ShippingAddress } from '@/lib/types';
 
 export interface StoredItemVariantMeta {
   productId?: string | null;
@@ -122,6 +122,188 @@ export function resolveProductImageForColor(
 
   const primaryImg = images.find((img) => img.role === 'primary' && Boolean(img.secure_url));
   return (primaryImg?.secure_url || images.find((img) => img.secure_url)?.secure_url || '').trim();
+}
+
+export interface AvailableSizeColorOption {
+  name: string;
+  hexCode: string;
+  stock: number;
+  image: ProductImage | null;
+}
+
+export interface SizeMatchedProductDisplay {
+  sizeName: string;
+  totalSizeStock: number;
+  availableColors: AvailableSizeColorOption[];
+  defaultImage: ProductImage | null;
+}
+
+const FALLBACK_COLOR_HEX: Record<string, string> = {
+  black: '#1C1917',
+  white: '#F5F5F4',
+  ivory: '#FFFFF0',
+  cream: '#F5EFE6',
+  beige: '#D9C8B4',
+  brown: '#6F4E37',
+  coffee: '#5C3A21',
+  chocolate: '#4A2C1D',
+  maroon: '#6B1D2A',
+  wine: '#722F37',
+  burgundy: '#6E1D33',
+  red: '#B91C1C',
+  pink: '#E68AAE',
+  'light pink': '#F2A7C3',
+  'baby pink': '#F4C2C2',
+  'dusty pink': '#D49A9A',
+  peach: '#F4B99B',
+  green: '#2E6F40',
+  'light green': '#9CC49A',
+  'mint green': '#A8D5BA',
+  olive: '#6B7B3C',
+  sage: '#9CAF88',
+  teal: '#0F766E',
+  blue: '#2563EB',
+  'light blue': '#93C5FD',
+  'sky blue': '#7DD3FC',
+  'peacock blue': '#0F5E6E',
+  navy: '#1E3A5F',
+  'navy blue': '#1E3A5F',
+  purple: '#7C3AED',
+  lavender: '#C4B5FD',
+  lilac: '#C8A2C8',
+  yellow: '#EAB308',
+  mustard: '#CA8A04',
+  orange: '#EA580C',
+  rust: '#B45309',
+  grey: '#78716C',
+  gray: '#78716C',
+  gold: '#C5A059',
+};
+
+export function resolveColorHex(
+  colorName: string,
+  allColors?: ProductColor[] | null
+): string {
+  const target = colorName.trim().toLowerCase();
+  if (allColors && allColors.length > 0) {
+    const matched = allColors.find((c) => c.name.trim().toLowerCase() === target);
+    if (matched?.hex_code) return matched.hex_code;
+  }
+  return FALLBACK_COLOR_HEX[target] || '#8C7B6B';
+}
+
+/**
+ * Finds the best ProductImage object belonging to a given color name.
+ */
+export function findProductImageObjectForColor(
+  images: ProductImage[] | null | undefined,
+  color?: string | null
+): ProductImage | null {
+  if (!Array.isArray(images) || images.length === 0) return null;
+
+  const targetColor = (color || '').trim().toLowerCase();
+  if (targetColor) {
+    const colorMatched = images.filter(
+      (img) => extractImageColorName(img) === targetColor && Boolean(img.secure_url)
+    );
+    if (colorMatched.length > 0) {
+      return colorMatched.find((img) => img.role === 'primary') || colorMatched[0];
+    }
+  }
+
+  return images.find((img) => img.role === 'primary' && Boolean(img.secure_url)) || images[0] || null;
+}
+
+/**
+ * Resolves the exact cover image, available colors, and stock for a product when
+ * filtered by a specific size (e.g. Shop by Size -> XXL).
+ *
+ * Ensures that if the primary cover color (e.g. Light green) is out of stock in XXL
+ * while another color (e.g. Light pink) IS in stock, the card displays the in-stock
+ * color's cover photo instead of an unavailable color.
+ */
+export function resolveProductDisplayForSize(
+  product: Product,
+  selectedSize?: string | null,
+  allColors?: ProductColor[] | null
+): SizeMatchedProductDisplay | null {
+  const rawSize = (selectedSize || '').trim();
+  if (!rawSize) return null;
+
+  const targetSize = rawSize.toLowerCase();
+  const primaryImage =
+    product.images?.find((img) => img.role === 'primary' && Boolean(img.secure_url)) ||
+    product.images?.[0] ||
+    null;
+
+  const matchingVariants = (product.variants || []).filter((v) => {
+    if (v.is_active === false) return false;
+    if ((v.stock_quantity ?? 0) <= 0) return false;
+    const slugMatch = v.size?.slug?.trim().toLowerCase() === targetSize;
+    const nameMatch = v.size?.name?.trim().toLowerCase() === targetSize;
+    return slugMatch || nameMatch;
+  });
+
+  if (matchingVariants.length === 0) {
+    return {
+      sizeName: rawSize.toUpperCase(),
+      totalSizeStock: 0,
+      availableColors: [],
+      defaultImage: primaryImage,
+    };
+  }
+
+  const canonicalSizeName =
+    matchingVariants[0].size?.name?.trim() || rawSize.toUpperCase();
+
+  let totalSizeStock = 0;
+  const colorStockMap = new Map<string, { name: string; stock: number }>();
+
+  for (const v of matchingVariants) {
+    const qty = Math.max(0, Number(v.stock_quantity ?? 0));
+    totalSizeStock += qty;
+    const colorName = (v.color || '').trim();
+    if (colorName) {
+      const key = colorName.toLowerCase();
+      const existing = colorStockMap.get(key);
+      if (existing) {
+        existing.stock += qty;
+      } else {
+        colorStockMap.set(key, { name: colorName, stock: qty });
+      }
+    }
+  }
+
+  const availableColors: AvailableSizeColorOption[] = Array.from(colorStockMap.values()).map(
+    ({ name, stock }) => ({
+      name,
+      hexCode: resolveColorHex(name, allColors),
+      stock,
+      image: findProductImageObjectForColor(product.images, name),
+    })
+  );
+
+  // If the primary cover image's color IS available in this size, keep it first;
+  // otherwise the first in-stock color in this size becomes the cover photo.
+  const primaryColorKey = primaryImage ? extractImageColorName(primaryImage) : null;
+  if (primaryColorKey && availableColors.length > 1) {
+    const primaryIdx = availableColors.findIndex(
+      (c) => c.name.toLowerCase() === primaryColorKey
+    );
+    if (primaryIdx > 0) {
+      const [primaryOpt] = availableColors.splice(primaryIdx, 1);
+      availableColors.unshift(primaryOpt);
+    }
+  }
+
+  const defaultImage = availableColors[0]?.image || primaryImage;
+
+  return {
+    sizeName: canonicalSizeName,
+    totalSizeStock,
+    availableColors,
+    defaultImage,
+  };
 }
 
 /**

@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import {
   getFilteredProducts,
   getSizes,
+  getAllColors,
   getSiteSettings,
   getAnnouncements,
   getNavigationItems,
@@ -32,9 +33,10 @@ export default async function ShopBySizePage({ params }: ShopBySizePageProps) {
   const sizeSlug = size.toLowerCase();
   const displaySize = size.toUpperCase();
 
-  const [products, sizes, settings, announcements, navigationItems] = await Promise.all([
+  const [products, sizes, colors, settings, announcements, navigationItems] = await Promise.all([
     getFilteredProducts({ sizeSlug }),
     getSizes(),
+    getAllColors(),
     getSiteSettings(),
     getAnnouncements(),
     getNavigationItems(),
@@ -93,7 +95,12 @@ export default async function ShopBySizePage({ params }: ShopBySizePageProps) {
         {products.length > 0 ? (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
             {products.map((product) => (
-              <ProductCard key={product.id} product={product} />
+              <ProductCard
+                key={product.id}
+                product={product}
+                selectedSize={sizeSlug}
+                colors={colors}
+              />
             ))}
           </div>
         ) : (

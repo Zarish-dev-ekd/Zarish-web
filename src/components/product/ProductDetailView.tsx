@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { formatPrice, optimizeCloudinaryUrl, sortSizesByApparelOrder, isProductRestockingSoon } from '@/lib/utils';
 import { IconArrowRight, IconTruck, IconShield, IconPackage, IconShoppingBag, IconRuler, IconTapeMeasure, IconWhatsapp, IconShare } from '@/components/icons';
 import Badge from './Badge';
@@ -24,6 +24,9 @@ interface ProductDetailViewProps {
 
 export default function ProductDetailView({ product, settings, colors = [] }: ProductDetailViewProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlColorParam = (searchParams.get('color') || '').trim();
+  const urlSizeParam = (searchParams.get('size') || '').trim();
   const customBadge = getProductBadge(product);
   const stockBadgeConfig = useStockBadgeConfig();
   // Checkout modal state
@@ -72,21 +75,104 @@ export default function ProductDetailView({ product, settings, colors = [] }: Pr
     });
   }, [product.variants, product.images, colors]);
 
-  // Selected Color state: initialized to card cover color or first color
-  const [selectedColor, setSelectedColor] = useState<string | null>(() => {
-    if (productColors.length === 0) return null;
-    const primaryImg = product.images?.find((img) => img.role === 'primary');
-    if (primaryImg?.alt_text) {
-      const match = primaryImg.alt_text.match(/\[Color:\s*([^\]]+)\]/i);
-      if (match) {
-        const found = productColors.find(
-          (c) => c.name.toLowerCase() === match[1].trim().toLowerCase()
+  // Helper: compute sorted size availability for a given color
+  const getSizesForColor = useCallback(
+    (colorName: string | null) => {
+      let variants = product.variants?.filter((v) => v.is_active && v.size) || [];
+
+      if (colorName && productColors.length > 0) {
+        const colorVariants = variants.filter(
+          (v) => v.color?.toLowerCase() === colorName.toLowerCase()
         );
-        if (found) return found.name;
+        if (colorVariants.length > 0) {
+          variants = colorVariants;
+        }
       }
-    }
-    return productColors[0].name;
-  });
+
+      const sizeMap = new Map<
+        string,
+        { id: string; name: string; slug: string; stock: number; inStock: boolean; display_order?: number | null }
+      >();
+      variants.forEach((v) => {
+        if (v.size) {
+          const existing = sizeMap.get(v.size.name);
+          if (existing) {
+            existing.stock += v.stock_quantity ?? 0;
+            existing.inStock = existing.stock > 0;
+          } else {
+            sizeMap.set(v.size.name, {
+              id: v.size.id,
+              name: v.size.name,
+              slug: v.size.slug || v.size.name.toLowerCase(),
+              stock: v.stock_quantity ?? 0,
+              inStock: (v.stock_quantity ?? 0) > 0,
+              display_order: v.size.display_order,
+            });
+          }
+        }
+      });
+
+      return sortSizesByApparelOrder(Array.from(sizeMap.values()));
+    },
+    [product.variants, productColors.length]
+  );
+
+  // Helper: resolve the best initial color respecting ?color= and ?size= URL params
+  const resolvePreferredColor = useCallback(
+    (requestedColor: string, requestedSize: string): string | null => {
+      if (productColors.length === 0) return null;
+
+      // 1. Explicit ?color= param from listing card click
+      if (requestedColor) {
+        const directMatch = productColors.find(
+          (c) => c.name.toLowerCase() === requestedColor.toLowerCase()
+        );
+        if (directMatch) return directMatch.name;
+      }
+
+      // Find primary cover image's color (if tagged)
+      let primaryCoverColor: string | null = null;
+      const primaryImg = product.images?.find((img) => img.role === 'primary');
+      if (primaryImg?.alt_text) {
+        const match = primaryImg.alt_text.match(/\[Color:\s*([^\]]+)\]/i);
+        if (match) {
+          const found = productColors.find(
+            (c) => c.name.toLowerCase() === match[1].trim().toLowerCase()
+          );
+          if (found) primaryCoverColor = found.name;
+        }
+      }
+
+      // 2. If ?size= param is present (e.g. from Shop by Size -> XXL), prefer a color with that size in stock
+      if (requestedSize) {
+        const targetSize = requestedSize.toLowerCase();
+        const hasSizeInStock = (cName: string) =>
+          (product.variants || []).some(
+            (v) =>
+              v.is_active !== false &&
+              (v.stock_quantity ?? 0) > 0 &&
+              v.color?.trim().toLowerCase() === cName.toLowerCase() &&
+              (v.size?.name?.trim().toLowerCase() === targetSize ||
+                v.size?.slug?.trim().toLowerCase() === targetSize)
+          );
+
+        if (primaryCoverColor && hasSizeInStock(primaryCoverColor)) {
+          return primaryCoverColor;
+        }
+        const firstColorWithSize = productColors.find((c) => hasSizeInStock(c.name));
+        if (firstColorWithSize) return firstColorWithSize.name;
+      }
+
+      // 3. Default to primary cover color or first product color
+      return primaryCoverColor || productColors[0].name;
+    },
+    [product.images, product.variants, productColors]
+  );
+
+  // Selected Color state: initialized from URL (?color= / ?size=) or card cover color
+  const [selectedColor, setSelectedColor] = useState<string | null>(() =>
+    resolvePreferredColor(urlColorParam, urlSizeParam)
+  );
 
   // Filter gallery images by selected color
   const displayedImages = useMemo(() => {
@@ -116,51 +202,20 @@ export default function ProductDetailView({ product, settings, colors = [] }: Pr
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
 
-  // When color changes, reset active image index
-  const handleSelectColor = (colorName: string) => {
-    setSelectedColor(colorName);
-    setActiveImageIndex(0);
-  };
-
   // Filter sizes based on selected color (or standard sizes if no colors)
-  const availableSizes = useMemo(() => {
-    let variants = product.variants?.filter((v) => v.is_active && v.size) || [];
-
-    if (selectedColor && productColors.length > 0) {
-      const colorVariants = variants.filter(
-        (v) => v.color?.toLowerCase() === selectedColor.toLowerCase()
-      );
-      if (colorVariants.length > 0) {
-        variants = colorVariants;
-      }
-    }
-
-    const sizeMap = new Map<
-      string,
-      { id: string; name: string; stock: number; inStock: boolean; display_order?: number | null }
-    >();
-    variants.forEach((v) => {
-      if (v.size) {
-        const existing = sizeMap.get(v.size.name);
-        if (existing) {
-          existing.stock += v.stock_quantity ?? 0;
-          existing.inStock = existing.stock > 0;
-        } else {
-          sizeMap.set(v.size.name, {
-            id: v.size.id,
-            name: v.size.name,
-            stock: v.stock_quantity ?? 0,
-            inStock: (v.stock_quantity ?? 0) > 0,
-            display_order: v.size.display_order,
-          });
-        }
-      }
-    });
-
-    return sortSizesByApparelOrder(Array.from(sizeMap.values()));
-  }, [product.variants, selectedColor, productColors]);
+  const availableSizes = useMemo(
+    () => getSizesForColor(selectedColor),
+    [getSizesForColor, selectedColor]
+  );
 
   const [selectedSize, setSelectedSize] = useState<string>(() => {
+    if (urlSizeParam) {
+      const target = urlSizeParam.toLowerCase();
+      const matched = availableSizes.find(
+        (s) => s.name.toLowerCase() === target || s.slug.toLowerCase() === target
+      );
+      if (matched) return matched.name;
+    }
     const firstInStock = availableSizes.find((s) => s.inStock);
     if (firstInStock) return firstInStock.name;
     return availableSizes.length > 0 ? availableSizes[0].name : 'Standard';
@@ -168,7 +223,54 @@ export default function ProductDetailView({ product, settings, colors = [] }: Pr
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState<'details' | 'materials'>('details');
 
-  // Keep selectedSize synchronized when color/availableSizes change
+  // Sync when URL ?color= or ?size= parameters change via navigation
+  useEffect(() => {
+    if (!urlColorParam && !urlSizeParam) return;
+    const nextColor = resolvePreferredColor(urlColorParam, urlSizeParam);
+    setSelectedColor(nextColor);
+    setActiveImageIndex(0);
+
+    const nextSizes = getSizesForColor(nextColor);
+    if (urlSizeParam) {
+      const target = urlSizeParam.toLowerCase();
+      const matched = nextSizes.find(
+        (s) => s.name.toLowerCase() === target || s.slug.toLowerCase() === target
+      );
+      if (matched) {
+        setSelectedSize(matched.name);
+        return;
+      }
+    }
+    const firstInStock = nextSizes.find((s) => s.inStock);
+    if (firstInStock) {
+      setSelectedSize(firstInStock.name);
+    } else if (nextSizes.length > 0) {
+      setSelectedSize(nextSizes[0].name);
+    }
+  }, [urlColorParam, urlSizeParam, resolvePreferredColor, getSizesForColor]);
+
+  // When customer manually switches color, reset active image AND switch away from an out-of-stock size
+  const handleSelectColor = (colorName: string) => {
+    setSelectedColor(colorName);
+    setActiveImageIndex(0);
+
+    const nextSizes = getSizesForColor(colorName);
+    if (nextSizes.length > 0) {
+      const currentInNext = nextSizes.find(
+        (s) => s.name.toLowerCase() === selectedSize.toLowerCase()
+      );
+      if (!currentInNext || !currentInNext.inStock) {
+        const firstInStock = nextSizes.find((s) => s.inStock);
+        if (firstInStock) {
+          setSelectedSize(firstInStock.name);
+        } else if (!currentInNext) {
+          setSelectedSize(nextSizes[0].name);
+        }
+      }
+    }
+  };
+
+  // Keep selectedSize synchronized if it doesn't exist in availableSizes
   useEffect(() => {
     if (availableSizes.length > 0) {
       const exists = availableSizes.some((s) => s.name === selectedSize);

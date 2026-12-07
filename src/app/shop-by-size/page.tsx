@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import {
   getFilteredProducts,
   getSizes,
+  getAllColors,
   getSiteSettings,
   getAnnouncements,
   getNavigationItems,
@@ -30,9 +31,10 @@ export const metadata: Metadata = {
 };
 
 export default async function ShopBySizePage() {
-  const [products, sizes, settings, announcements, navigationItems] = await Promise.all([
+  const [products, sizes, colors, settings, announcements, navigationItems] = await Promise.all([
     getFilteredProducts(),
     getSizes(),
+    getAllColors(),
     getSiteSettings(),
     getAnnouncements(),
     getNavigationItems(),
@@ -48,6 +50,7 @@ export default async function ShopBySizePage() {
           <ShopBySizeClient
             products={products}
             sizes={sizes}
+            colors={colors}
             settings={settings}
           />
         </Suspense>

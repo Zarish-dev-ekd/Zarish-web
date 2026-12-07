@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import {
@@ -164,7 +165,9 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
       <Header navigationItems={navigationItems} cartItemCount={0} />
 
       <main className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-10 pt-4 sm:pt-8 pb-16 sm:pb-24">
-        <ProductDetailView product={product} settings={settings} colors={colors} />
+        <Suspense fallback={null}>
+          <ProductDetailView product={product} settings={settings} colors={colors} />
+        </Suspense>
 
         {/* Related Garments */}
         {relatedProducts.length > 0 && (

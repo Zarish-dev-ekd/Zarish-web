@@ -3,7 +3,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import type { Product, Size, SiteSettings } from '@/lib/types';
+import type { Product, ProductColor, Size, SiteSettings } from '@/lib/types';
 import ProductCard from '@/components/product/ProductCard';
 import { IconWhatsapp } from '@/components/icons';
 
@@ -16,6 +16,7 @@ const SORT_OPTIONS: { value: 'newest' | 'price-low' | 'price-high'; label: strin
 interface ShopBySizeClientProps {
   products: Product[];
   sizes: Size[];
+  colors?: ProductColor[];
   initialSize?: string;
   settings?: SiteSettings | null;
 }
@@ -23,6 +24,7 @@ interface ShopBySizeClientProps {
 export default function ShopBySizeClient({
   products,
   sizes,
+  colors = [],
   initialSize = '',
   settings,
 }: ShopBySizeClientProps) {
@@ -283,7 +285,12 @@ export default function ShopBySizeClient({
       {filteredProducts.length > 0 ? (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
           {filteredProducts.map((product) => (
-            <ProductCard key={product.id} product={product} />
+            <ProductCard
+              key={product.id}
+              product={product}
+              selectedSize={selectedSize || undefined}
+              colors={colors}
+            />
           ))}
         </div>
       ) : (
