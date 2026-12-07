@@ -483,19 +483,33 @@ export default function ProductDetailView({ product, settings, colors = [] }: Pr
               </div>
             )}
 
-            {/* Center Overlay: Restocking Soon (when entire product is out of stock & marked will restock) */}
-            {isProductOutOfStock && isRestockingSoon && (
-              <div className="absolute inset-0 bg-[#2C1D13]/20 backdrop-blur-[1px] flex items-center justify-center z-10 pointer-events-none px-4">
-                <span className="bg-white/95 text-[#2C1D13] border border-[#E2D5C7] px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold tracking-[0.18em] uppercase shadow-[0_6px_24px_rgba(44,29,19,0.2)] text-center">
-                  Restocking Soon
-                </span>
+            {/* Center Overlay: Out of Stock / Restocking Soon (when entire product is out of stock) */}
+            {isProductOutOfStock && (
+              <div
+                className={`absolute inset-0 flex items-center justify-center z-10 pointer-events-none px-4 ${
+                  isRestockingSoon
+                    ? 'bg-[#2C1D13]/20 backdrop-blur-[1px]'
+                    : 'bg-white/45 backdrop-blur-[1px]'
+                }`}
+              >
+                {isRestockingSoon ? (
+                  <span className="bg-white/95 text-[#2C1D13] border border-[#E2D5C7] px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold tracking-[0.18em] uppercase shadow-[0_6px_24px_rgba(44,29,19,0.2)] text-center">
+                    Restocking Soon
+                  </span>
+                ) : (
+                  <span className="bg-[#2C1D13]/92 text-white border border-white/20 px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold tracking-[0.2em] uppercase shadow-[0_6px_24px_rgba(44,29,19,0.28)] text-center">
+                    Out of Stock
+                  </span>
+                )}
               </div>
             )}
 
-            {/* Bottom-Right: Stock / Sold Out Badge */}
-            {isProductOutOfStock && (
+            {/* Bottom-Right: Stock Badge (shown alongside Restocking Soon) */}
+            {isProductOutOfStock && isRestockingSoon && (
               <div className="absolute bottom-3.5 right-3.5 sm:bottom-5 sm:right-5 z-10 pointer-events-none">
-                <Badge variant="out-of-stock" />
+                <span className="inline-flex items-center px-2.5 py-1 rounded text-[10px] font-bold tracking-wider uppercase leading-none bg-[#2C1D13]/90 text-white shadow-xs">
+                  Out of Stock
+                </span>
               </div>
             )}
 

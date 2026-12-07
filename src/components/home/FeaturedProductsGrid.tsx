@@ -95,11 +95,11 @@ function GridProductCard({
 
           {/* Bottom-Right: Stock Badge (Compact) */}
           <div className="absolute bottom-2 right-2 z-10 pointer-events-none">
-            {isOutOfStock ? (
-              <span className="inline-flex items-center px-1.5 py-1 rounded text-[9px] font-semibold tracking-wide uppercase leading-none bg-[#8C7B6B]/95 text-white shadow-xs">
+            {isRestockingSoon ? (
+              <span className="inline-flex items-center px-2 py-1 rounded text-[9px] font-bold tracking-wider uppercase leading-none bg-[#2C1D13]/90 text-white shadow-xs">
                 Out of Stock
               </span>
-            ) : isLowStock ? (
+            ) : isOutOfStock ? null : isLowStock ? (
               <span className="inline-flex items-center px-1.5 py-1 rounded text-[9px] font-semibold tracking-wide uppercase leading-none bg-[#C0392B]/95 text-white shadow-xs">
                 Only {totalStock} left
               </span>
@@ -116,7 +116,7 @@ function GridProductCard({
               className={`absolute inset-0 flex items-center justify-center z-10 pointer-events-none px-3 ${
                 isRestockingSoon
                   ? 'bg-[#2C1D13]/25 backdrop-blur-[1.5px]'
-                  : 'bg-white/50 backdrop-blur-[1px]'
+                  : 'bg-white/55 backdrop-blur-[1.5px]'
               }`}
             >
               {isRestockingSoon ? (
@@ -124,8 +124,8 @@ function GridProductCard({
                   Restocking Soon
                 </span>
               ) : (
-                <span className="text-[11px] font-bold tracking-[0.15em] uppercase text-[#8C7B6B]">
-                  Sold Out
+                <span className="bg-[#2C1D13]/92 text-white border border-white/20 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-full text-[9.5px] sm:text-[11px] font-bold tracking-[0.18em] uppercase shadow-[0_4px_16px_rgba(44,29,19,0.28)] text-center">
+                  Out of Stock
                 </span>
               )}
             </div>

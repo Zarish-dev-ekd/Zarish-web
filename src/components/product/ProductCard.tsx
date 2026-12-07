@@ -98,7 +98,9 @@ export default function ProductCard({
               loading="lazy"
               width={displayImage.width}
               height={displayImage.height}
-              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+              className={`w-full h-full object-cover transition-transform duration-500 ${
+                isOutOfStock ? 'grayscale-[25%] opacity-85' : 'group-hover:scale-105'
+              }`}
             />
           ) : (
             <div className="w-full h-full bg-gradient-to-br from-[#F5EDE4] to-[#EAE0D5] flex items-center justify-center" aria-hidden="true" />
@@ -120,20 +122,34 @@ export default function ProductCard({
             <WishlistButton product={product} />
           </div>
 
-          {/* Center Overlay: Restocking Soon (when out of stock & marked will restock) */}
-          {isRestockingSoon && (
-            <div className="absolute inset-0 bg-[#2C1D13]/25 backdrop-blur-[1.5px] flex items-center justify-center z-10 pointer-events-none px-3">
-              <span className="bg-white/95 text-[#2C1D13] border border-[#E2D5C7] px-3.5 py-2 rounded-full text-[10px] sm:text-[11px] font-bold tracking-[0.16em] uppercase shadow-[0_4px_16px_rgba(44,29,19,0.18)] text-center">
-                Restocking Soon
-              </span>
+          {/* Center Overlay: Out of Stock / Restocking Soon */}
+          {isOutOfStock && (
+            <div
+              className={`absolute inset-0 flex items-center justify-center z-10 pointer-events-none px-3 ${
+                isRestockingSoon
+                  ? 'bg-[#2C1D13]/25 backdrop-blur-[1.5px]'
+                  : 'bg-white/55 backdrop-blur-[1.5px]'
+              }`}
+            >
+              {isRestockingSoon ? (
+                <span className="bg-white/95 text-[#2C1D13] border border-[#E2D5C7] px-3.5 py-2 rounded-full text-[10px] sm:text-[11px] font-bold tracking-[0.16em] uppercase shadow-[0_4px_16px_rgba(44,29,19,0.18)] text-center">
+                  Restocking Soon
+                </span>
+              ) : (
+                <span className="bg-[#2C1D13]/92 text-white border border-white/20 px-4 py-2 rounded-full text-[10px] sm:text-[11px] font-bold tracking-[0.18em] uppercase shadow-[0_4px_16px_rgba(44,29,19,0.28)] text-center">
+                  Out of Stock
+                </span>
+              )}
             </div>
           )}
 
-          {/* Bottom-Right: Stock / Sold Out Badge */}
+          {/* Bottom-Right: Stock Badge */}
           <div className="absolute bottom-2.5 right-2.5 z-10 pointer-events-none">
-            {isOutOfStock ? (
-              <Badge variant="out-of-stock" />
-            ) : isLowStock ? (
+            {isRestockingSoon ? (
+              <span className="inline-flex items-center px-2 py-1 rounded text-[9px] font-bold tracking-wider uppercase leading-none bg-[#2C1D13]/90 text-white shadow-xs">
+                Out of Stock
+              </span>
+            ) : isOutOfStock ? null : isLowStock ? (
               <span className="inline-flex items-center px-1.5 py-1 rounded text-[9px] font-semibold tracking-wide uppercase leading-none bg-[#C0392B]/95 text-white shadow-xs">
                 Only {effectiveStock} left
               </span>
