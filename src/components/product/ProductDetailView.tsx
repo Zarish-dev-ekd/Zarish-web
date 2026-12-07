@@ -945,30 +945,26 @@ export default function ProductDetailView({ product, settings, colors = [] }: Pr
               </button>
             </div>
 
-            {/* Subtle Secondary Actions: WhatsApp Help & Share (keeps focus on Instant Checkout) */}
-            <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-2 pt-1.5">
+            {/* Quiet Secondary Links: WhatsApp & Share (minimal, zero highlight) */}
+            <div className="flex items-center justify-center gap-3 pt-1 text-[11px] text-[#8C7B6B]">
               <button
                 type="button"
                 onClick={handleWhatsAppOrder}
-                className={`inline-flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer py-1.5 px-3 rounded-full select-none ${
-                  isCurrentInStock
-                    ? 'text-[#5C4A3C] hover:text-[#128C7E] hover:bg-[#FAF6F0] border border-[#EAE2D8]'
-                    : 'text-[#128C7E] bg-[#F2FBF6] hover:bg-[#E5F7ED] border border-[#BDE8CE]'
-                }`}
+                className="inline-flex items-center gap-1.5 font-medium text-[#8C7B6B] hover:text-[#2C1D13] transition-colors cursor-pointer py-1 px-2 rounded-md hover:bg-[#FAF6F0] select-none"
               >
-                <IconWhatsapp size={14} className="text-[#25D366] shrink-0" />
-                <span>
-                  {isCurrentInStock ? 'Need help? Chat on WhatsApp' : 'Ask about restock on WhatsApp'}
-                </span>
+                <IconWhatsapp size={13} className="opacity-75 shrink-0" />
+                <span>{isCurrentInStock ? 'WhatsApp Help' : 'Inquire on WhatsApp'}</span>
               </button>
+
+              <span className="text-[#D8CCC0]" aria-hidden="true">·</span>
 
               <button
                 type="button"
                 onClick={() => setIsShareModalOpen(true)}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#7B5B3A] hover:text-[#2C1D13] transition-colors cursor-pointer py-1.5 px-3 rounded-full hover:bg-[#FAF6F0] group"
+                className="inline-flex items-center gap-1.5 font-medium text-[#8C7B6B] hover:text-[#2C1D13] transition-colors cursor-pointer py-1 px-2 rounded-md hover:bg-[#FAF6F0]"
               >
-                <IconShare size={14} className="text-[#7B5B3A] group-hover:scale-110 transition-transform" />
-                <span>Share piece</span>
+                <IconShare size={13} className="opacity-75 shrink-0" />
+                <span>Share</span>
               </button>
             </div>
           </div>
