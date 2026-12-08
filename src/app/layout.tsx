@@ -193,7 +193,8 @@ export default function RootLayout({
         {/* DNS Prefetch & Preconnect for maximum Core Web Vitals performance */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link rel="dns-prefetch" href="https://res.cloudinary.com" />
+        <link rel="preconnect" href="https://media.zarishbynehalamufeed.com" crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href="https://media.zarishbynehalamufeed.com" />
       </head>
       <body suppressHydrationWarning className="bg-white">
         <Script

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { uploadImage } from '@/lib/cloudinary';
+import { isR2Configured } from '@/lib/r2';
 import { createClient } from '@/utils/supabase/server';
 import { isAdminUser } from '@/lib/auth';
 
@@ -41,11 +42,12 @@ export async function POST(request: NextRequest) {
       width: result.width,
       height: result.height,
       format: result.format,
+      storage: isR2Configured() ? 'cloudflare-r2' : 'cloudinary',
     });
   } catch (error: any) {
     console.error('API Upload error:', error);
     return NextResponse.json(
-      { error: error?.message || 'Failed to upload image to Cloudinary' },
+      { error: error?.message || 'Failed to upload image' },
       { status: 500 }
     );
   }
