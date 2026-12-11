@@ -98,9 +98,7 @@ export default function ProductCard({
               loading="lazy"
               width={displayImage.width}
               height={displayImage.height}
-              className={`w-full h-full object-cover transition-transform duration-500 ${
-                isOutOfStock ? 'grayscale-[25%] opacity-85' : 'group-hover:scale-105'
-              }`}
+              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
             />
           ) : (
             <div className="w-full h-full bg-gradient-to-br from-[#F5EDE4] to-[#EAE0D5] flex items-center justify-center" aria-hidden="true" />
@@ -124,19 +122,13 @@ export default function ProductCard({
 
           {/* Center Overlay: Out of Stock / Restocking Soon */}
           {isOutOfStock && (
-            <div
-              className={`absolute inset-0 flex items-center justify-center z-10 pointer-events-none px-3 ${
-                isRestockingSoon
-                  ? 'bg-[#2C1D13]/25 backdrop-blur-[1.5px]'
-                  : 'bg-white/55 backdrop-blur-[1.5px]'
-              }`}
-            >
+            <div className="absolute inset-0 flex items-center justify-center z-10 pointer-events-none px-3">
               {isRestockingSoon ? (
                 <span className="bg-white/95 text-[#2C1D13] border border-[#E2D5C7] px-3.5 py-2 rounded-full text-[10px] sm:text-[11px] font-bold tracking-[0.16em] uppercase shadow-[0_4px_16px_rgba(44,29,19,0.18)] text-center">
                   Restocking Soon
                 </span>
               ) : (
-                <span className="bg-[#2C1D13]/92 text-white border border-white/20 px-4 py-2 rounded-full text-[10px] sm:text-[11px] font-bold tracking-[0.18em] uppercase shadow-[0_4px_16px_rgba(44,29,19,0.28)] text-center">
+                <span className="bg-[#2C1D13]/45 text-white border border-white/30 px-4 py-2 rounded-full text-[10px] sm:text-[11px] font-bold tracking-[0.18em] uppercase shadow-[0_4px_16px_rgba(44,29,19,0.28)] text-center">
                   Out of Stock
                 </span>
               )}

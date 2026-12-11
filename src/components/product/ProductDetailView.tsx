@@ -500,19 +500,13 @@ export default function ProductDetailView({
 
             {/* Center Overlay: Out of Stock / Restocking Soon (when entire product is out of stock) */}
             {isProductOutOfStock && (
-              <div
-                className={`absolute inset-0 flex items-center justify-center z-10 pointer-events-none px-4 ${
-                  isRestockingSoon
-                    ? 'bg-[#2C1D13]/20 backdrop-blur-[1px]'
-                    : 'bg-white/45 backdrop-blur-[1px]'
-                }`}
-              >
+              <div className="absolute inset-0 flex items-center justify-center z-10 pointer-events-none px-4">
                 {isRestockingSoon ? (
                   <span className="bg-white/95 text-[#2C1D13] border border-[#E2D5C7] px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold tracking-[0.18em] uppercase shadow-[0_6px_24px_rgba(44,29,19,0.2)] text-center">
                     Restocking Soon
                   </span>
                 ) : (
-                  <span className="bg-[#2C1D13]/92 text-white border border-white/20 px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold tracking-[0.2em] uppercase shadow-[0_6px_24px_rgba(44,29,19,0.28)] text-center">
+                  <span className="bg-[#2C1D13]/45 text-white border border-white/30 px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold tracking-[0.2em] uppercase shadow-[0_6px_24px_rgba(44,29,19,0.28)] text-center">
                     Out of Stock
                   </span>
                 )}
