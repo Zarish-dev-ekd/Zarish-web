@@ -37,6 +37,17 @@ interface BuyerStat {
   tier: string;
 }
 
+interface InventoryProductStat {
+  id: string;
+  name: string;
+  sku: string;
+  image_url: string;
+  category_name: string;
+  current_stock: number;
+  price: number;
+  stock_value: number;
+}
+
 interface AnalyticsData {
   summary: {
     totalRevenue: number;
@@ -45,10 +56,17 @@ interface AnalyticsData {
     aov: number;
     uniqueCustomers: number;
     repeatRate: number;
+    totalStockUnits: number;
+    totalStockValue: number;
+    inStockProductsCount: number;
+    lowStockProductsCount: number;
+    outOfStockProductsCount: number;
+    draftStockUnits?: number;
   };
   topProducts: ProductStat[];
   topCategories: CategoryStat[];
   topBuyers: BuyerStat[];
+  inventoryProducts: InventoryProductStat[];
 }
 
 export default function AdminAnalyticsPage() {
@@ -56,7 +74,8 @@ export default function AdminAnalyticsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [range, setRange] = useState<'all' | '30d' | '7d' | 'today'>('all');
-  const [activeTab, setActiveTab] = useState<'products' | 'categories' | 'buyers'>('products');
+  const [activeTab, setActiveTab] = useState<'products' | 'inventory' | 'categories' | 'buyers'>('products');
+  const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'low' | 'out'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   const fetchAnalytics = async () => {
@@ -98,6 +117,11 @@ export default function AdminAnalyticsPage() {
       data.topProducts.forEach((p, idx) => {
         csvContent += `${idx + 1},"${p.name.replace(/"/g, '""')}","${p.category_name}",${p.units_sold},${p.total_revenue},${p.current_stock}\n`;
       });
+    } else if (activeTab === 'inventory') {
+      csvContent += 'Product Name,SKU,Category,Unit Price (INR),Pieces In Stock,Stock Value (INR)\n';
+      (data.inventoryProducts || []).forEach((p) => {
+        csvContent += `"${p.name.replace(/"/g, '""')}","${(p.sku || '').replace(/"/g, '""')}","${p.category_name}",${p.price},${p.current_stock},${p.stock_value}\n`;
+      });
     } else if (activeTab === 'categories') {
       csvContent += 'Category,Units Sold,Total Revenue (INR),Order Count,Share (%)\n';
       data.topCategories.forEach((c) => {
@@ -128,6 +152,32 @@ export default function AdminAnalyticsPage() {
       (p) => p.name.toLowerCase().includes(q) || p.category_name.toLowerCase().includes(q)
     );
   }, [data?.topProducts, searchQuery]);
+
+  // Filtered inventory products
+  const filteredInventory = useMemo(() => {
+    if (!data?.inventoryProducts) return [];
+    let list = data.inventoryProducts;
+    if (stockFilter === 'in_stock') {
+      list = list.filter((p) => p.current_stock > 0);
+    } else if (stockFilter === 'low') {
+      list = list.filter((p) => p.current_stock > 0 && p.current_stock <= 3);
+    } else if (stockFilter === 'out') {
+      list = list.filter((p) => p.current_stock === 0);
+    }
+    if (!searchQuery.trim()) return list;
+    const q = searchQuery.toLowerCase();
+    return list.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.category_name.toLowerCase().includes(q) ||
+        (p.sku && p.sku.toLowerCase().includes(q))
+    );
+  }, [data?.inventoryProducts, stockFilter, searchQuery]);
+
+  const filteredInventoryTotalPcs = useMemo(
+    () => filteredInventory.reduce((sum, p) => sum + p.current_stock, 0),
+    [filteredInventory]
+  );
 
   // Filtered categories
   const filteredCategories = useMemo(() => {
@@ -242,13 +292,13 @@ export default function AdminAnalyticsPage() {
       )}
 
       {/* ─── Metric KPI Cards ─── */}
-      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
         {/* Total Revenue */}
-        <div className="p-4 rounded-xl bg-white border border-[#E8E0D5] shadow-2xs col-span-2 sm:col-span-1 lg:col-span-2">
+        <div className="p-4 rounded-xl bg-white border border-[#E8E0D5] shadow-2xs">
           <div className="text-[11px] font-bold text-[#7A6F66] uppercase tracking-wider">
             Total Revenue
           </div>
-          <div className="text-2xl sm:text-3xl font-bold text-[#2C241E] mt-1 font-display tracking-tight text-[#7B5B3A]">
+          <div className="text-xl sm:text-2xl font-bold mt-1 font-display tracking-tight text-[#7B5B3A] truncate">
             {loading ? '...' : formatPrice(data?.summary.totalRevenue || 0)}
           </div>
           <div className="text-[11px] text-[#7A6F66] mt-1">
@@ -256,15 +306,44 @@ export default function AdminAnalyticsPage() {
           </div>
         </div>
 
+        {/* Total In Stock Now (Real-time live inventory) */}
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('inventory');
+            setSearchQuery('');
+          }}
+          className="text-left p-4 rounded-xl bg-white border border-emerald-200 hover:border-emerald-400 shadow-2xs transition-all cursor-pointer group"
+          title="Click to inspect full live stock breakdown"
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] font-bold text-emerald-800 uppercase tracking-wider">
+              In Stock Now
+            </span>
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              Live
+            </span>
+          </div>
+          <div className="text-xl sm:text-2xl font-bold text-emerald-700 mt-1 group-hover:text-emerald-800">
+            {loading ? '...' : `${(data?.summary.totalStockUnits ?? 0).toLocaleString()} pcs`}
+          </div>
+          <div className="text-[11px] text-[#7A6F66] mt-1">
+            {loading
+              ? '...'
+              : `${data?.summary.inStockProductsCount ?? 0} in stock · ${data?.summary.outOfStockProductsCount ?? 0} sold out`}
+          </div>
+        </button>
+
         {/* Units Sold */}
         <div className="p-4 rounded-xl bg-white border border-[#E8E0D5] shadow-2xs">
           <div className="text-[11px] font-bold text-[#7A6F66] uppercase tracking-wider">
             Units Sold
           </div>
-          <div className="text-2xl sm:text-3xl font-bold text-[#2C241E] mt-1">
-            {loading ? '...' : (data?.summary.totalUnitsSold || 0).toLocaleString()}
+          <div className="text-xl sm:text-2xl font-bold text-[#2C241E] mt-1">
+            {loading ? '...' : `${(data?.summary.totalUnitsSold || 0).toLocaleString()} pcs`}
           </div>
-          <div className="text-[11px] text-[#7A6F66] mt-1">Total pieces</div>
+          <div className="text-[11px] text-[#7A6F66] mt-1">Total pieces sold</div>
         </div>
 
         {/* Total Orders */}
@@ -272,7 +351,7 @@ export default function AdminAnalyticsPage() {
           <div className="text-[11px] font-bold text-[#7A6F66] uppercase tracking-wider">
             Total Orders
           </div>
-          <div className="text-2xl sm:text-3xl font-bold text-[#2C241E] mt-1">
+          <div className="text-xl sm:text-2xl font-bold text-[#2C241E] mt-1">
             {loading ? '...' : data?.summary.totalOrders || 0}
           </div>
           <div className="text-[11px] text-[#7A6F66] mt-1">Verified paid orders</div>
@@ -326,6 +405,28 @@ export default function AdminAnalyticsPage() {
               }`}
             >
               {data?.topProducts.length || 0}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('inventory');
+              setSearchQuery('');
+            }}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
+              activeTab === 'inventory'
+                ? 'bg-[#7B5B3A] text-white shadow-2xs'
+                : 'bg-[#FAF6F0] text-[#6B5744] hover:bg-[#F2ECE4]'
+            }`}
+          >
+            <span>📦 Stock In Hand</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                activeTab === 'inventory' ? 'bg-white/20 text-white' : 'bg-white text-emerald-700 font-bold'
+              }`}
+            >
+              {(data?.summary.totalStockUnits ?? 0).toLocaleString()} pcs
             </span>
           </button>
 
@@ -386,6 +487,8 @@ export default function AdminAnalyticsPage() {
             placeholder={
               activeTab === 'products'
                 ? 'Search products...'
+                : activeTab === 'inventory'
+                ? 'Search stock by name, SKU, category...'
                 : activeTab === 'categories'
                 ? 'Search categories...'
                 : 'Search buyers by name, phone...'
@@ -549,7 +652,157 @@ export default function AdminAnalyticsPage() {
           )}
 
           {/* ══════════════════════════════════════════════════════════
-              TAB 2: TOP CATEGORIES
+              TAB 2: LIVE STOCK IN HAND (ALL ACTIVE PRODUCTS)
+             ══════════════════════════════════════════════════════════ */}
+          {activeTab === 'inventory' && (
+            <div className="space-y-3">
+              {/* Live Inventory Filter & Totals Bar */}
+              <div className="p-3.5 bg-white border border-[#E8E0D5] rounded-xl shadow-2xs flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      {
+                        key: 'all',
+                        label: `All (${data?.inventoryProducts?.length ?? 0})`,
+                      },
+                      {
+                        key: 'in_stock',
+                        label: `In Stock (${data?.summary.inStockProductsCount ?? 0})`,
+                      },
+                      {
+                        key: 'low',
+                        label: `Low Stock (${data?.summary.lowStockProductsCount ?? 0})`,
+                      },
+                      {
+                        key: 'out',
+                        label: `Out of Stock (${data?.summary.outOfStockProductsCount ?? 0})`,
+                      },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      onClick={() => setStockFilter(f.key)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                        stockFilter === f.key
+                          ? 'bg-[#2C1D13] text-white'
+                          : 'bg-[#FAF6F0] text-[#6B5744] hover:bg-[#F2ECE4]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <div className="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+                    Showing: {filteredInventoryTotalPcs.toLocaleString()} pcs
+                  </div>
+                  <div className="px-3 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E2D5C7] text-[#7B5B3A] font-semibold">
+                    Total Stock Value: {formatPrice(data?.summary.totalStockValue ?? 0)}
+                  </div>
+                </div>
+              </div>
+
+              {filteredInventory.length === 0 ? (
+                <div className="p-12 text-center bg-white border border-[#E8E0D5] rounded-xl space-y-2">
+                  <div className="text-3xl">📦</div>
+                  <h3 className="text-sm sm:text-base font-bold text-[#2C241E]">
+                    No products match this filter
+                  </h3>
+                  <p className="text-xs text-[#7A6F66] max-w-sm mx-auto">
+                    Try clearing your search or switching the stock filter above.
+                  </p>
+                </div>
+              ) : (
+                <div className="bg-white border border-[#E8E0D5] rounded-xl shadow-2xs overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                      <thead>
+                        <tr className="border-b border-[#F0E6DC] bg-[#FAF8F5] text-[#7A6F66] uppercase text-[10.5px] font-bold tracking-wider">
+                          <th className="py-3 px-4 w-12 text-center">#</th>
+                          <th className="py-3 px-4">Product</th>
+                          <th className="py-3 px-4">Category</th>
+                          <th className="py-3 px-4 text-right">Unit Price</th>
+                          <th className="py-3 px-4 text-center">Pieces In Stock</th>
+                          <th className="py-3 px-4 text-right">Stock Value</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#F2ECE4]">
+                        {filteredInventory.map((product, idx) => {
+                          const isOutOfStock = product.current_stock === 0;
+                          const isLowStock = product.current_stock > 0 && product.current_stock <= 3;
+
+                          return (
+                            <tr key={product.id} className="hover:bg-[#FAF8F5] transition-colors">
+                              <td className="py-3.5 px-4 text-center text-xs font-semibold text-[#8C7B6B]">
+                                {idx + 1}
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <Link
+                                  href={`/admin/products/${product.id}`}
+                                  className="flex items-center gap-3 group no-underline"
+                                >
+                                  <div className="relative w-11 h-14 rounded-lg overflow-hidden bg-[#FAF6F0] border border-[#E2D5C7] shrink-0">
+                                    <Image
+                                      src={product.image_url}
+                                      alt={product.name}
+                                      fill
+                                      className="object-cover"
+                                      sizes="44px"
+                                    />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <h4 className="font-bold text-[#2C1D13] group-hover:text-[#7B5B3A] leading-snug line-clamp-1">
+                                      {product.name}
+                                    </h4>
+                                    {product.sku && (
+                                      <span className="inline-block mt-0.5 text-[10px] font-mono font-bold text-[#7B5B3A] bg-[#FAF6F0] px-1.5 py-0.5 rounded border border-[#E2D5C7]">
+                                        {product.sku}
+                                      </span>
+                                    )}
+                                  </div>
+                                </Link>
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#FAF6F0] text-[#7B5B3A] border border-[#EADBCE]">
+                                  {product.category_name}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 text-right text-[#6B5744] font-medium">
+                                {formatPrice(product.price)}
+                              </td>
+                              <td className="py-3.5 px-4 text-center">
+                                {isOutOfStock ? (
+                                  <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                    0 pcs (Out of stock)
+                                  </span>
+                                ) : isLowStock ? (
+                                  <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                    {product.current_stock} pcs (Low)
+                                  </span>
+                                ) : (
+                                  <span className="px-2.5 py-1 rounded-full text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200">
+                                    {product.current_stock.toLocaleString()} pcs
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-4 text-right font-bold text-[#7B5B3A]">
+                                {formatPrice(product.stock_value)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ══════════════════════════════════════════════════════════
+              TAB 3: TOP CATEGORIES
              ══════════════════════════════════════════════════════════ */}
           {activeTab === 'categories' && (
             <div className="space-y-3">

@@ -53,17 +53,98 @@ export async function GET(request: NextRequest) {
     const { data: orders, error: ordersErr } = await ordersQuery;
     if (ordersErr) throw ordersErr;
 
-    // 3. Fetch products with categories for metadata
-    const { data: products } = await supabase
-      .from('products')
-      .select('id, name, slug, price, stock_quantity, category_id, category:categories(id, name, slug), images:product_images(*)');
+    // 3. Fetch ALL products (paginated) with categories, images, and variants for exact real-time stock
+    const products: any[] = [];
+    const PRODUCT_PAGE_SIZE = 1000;
+    let prodFrom = 0;
+    while (true) {
+      const { data: prodBatch, error: prodErr } = await supabase
+        .from('products')
+        .select(
+          'id, name, slug, sku, price, stock_quantity, is_active, category_id, category:categories(id, name, slug), images:product_images(*), variants:product_variants(stock_quantity, is_active)'
+        )
+        .order('created_at', { ascending: false })
+        .range(prodFrom, prodFrom + PRODUCT_PAGE_SIZE - 1);
+
+      if (prodErr) throw prodErr;
+      if (!prodBatch || prodBatch.length === 0) break;
+      products.push(...prodBatch);
+      if (prodBatch.length < PRODUCT_PAGE_SIZE) break;
+      prodFrom += PRODUCT_PAGE_SIZE;
+    }
+
+    // Exact canonical per-product stock (variant sum when variants exist, else products.stock_quantity)
+    const getProductCurrentStock = (prod: any): number => {
+      if (!prod) return 0;
+      if (Array.isArray(prod.variants) && prod.variants.length > 0) {
+        return prod.variants.reduce((sum: number, v: any) => {
+          if (v?.is_active === false) return sum;
+          return sum + Math.max(0, Number(v?.stock_quantity) || 0);
+        }, 0);
+      }
+      return Math.max(0, Number(prod.stock_quantity) || 0);
+    };
 
     const productsMap = new Map<string, any>();
-    if (products) {
-      for (const p of products) {
-        productsMap.set(p.id, p);
+    let totalStockUnits = 0;
+    let totalStockValue = 0;
+    let inStockProductsCount = 0;
+    let lowStockProductsCount = 0;
+    let outOfStockProductsCount = 0;
+    let draftStockUnits = 0;
+
+    const inventoryProducts: Array<{
+      id: string;
+      name: string;
+      sku: string;
+      image_url: string;
+      category_name: string;
+      current_stock: number;
+      price: number;
+      stock_value: number;
+    }> = [];
+
+    for (const p of products) {
+      productsMap.set(p.id, p);
+      const stock = getProductCurrentStock(p);
+
+      if (p.is_active === false) {
+        draftStockUnits += stock;
+        continue;
       }
+
+      const unitPrice = Number(p.price) || 0;
+      const stockValue = stock * unitPrice;
+      totalStockUnits += stock;
+      totalStockValue += stockValue;
+
+      if (stock > 0) {
+        inStockProductsCount += 1;
+        if (stock <= 3) lowStockProductsCount += 1;
+      } else {
+        outOfStockProductsCount += 1;
+      }
+
+      const imgUrl =
+        p.images?.find((img: any) => img.role === 'primary')?.secure_url ||
+        p.images?.[0]?.secure_url ||
+        '/zarish-luxury-card.webp';
+
+      inventoryProducts.push({
+        id: p.id,
+        name: p.name || 'Untitled Product',
+        sku: p.sku || '',
+        image_url: imgUrl,
+        category_name: p.category?.name || 'General',
+        current_stock: stock,
+        price: unitPrice,
+        stock_value: stockValue,
+      });
     }
+
+    inventoryProducts.sort(
+      (a, b) => b.current_stock - a.current_stock || a.name.localeCompare(b.name)
+    );
 
     // 4. Calculate Analytics Metrics — strictly verified PAID & non-cancelled orders
     // (Never count unpaid, pending, failed Razorpay attempts, or cancelled orders in revenue/units/buyers)
@@ -163,7 +244,7 @@ export async function GET(request: NextRequest) {
           prod?.images?.[0]?.secure_url ||
           '/zarish-luxury-card.webp';
         const catName = prod?.category?.name || 'General';
-        const currentStock = prod?.stock_quantity ?? 0;
+        const currentStock = getProductCurrentStock(prod);
 
         if (!productStatsMap.has(prodId)) {
           productStatsMap.set(prodId, {
@@ -248,10 +329,17 @@ export async function GET(request: NextRequest) {
           aov,
           uniqueCustomers: uniqueCustomersCount,
           repeatRate,
+          totalStockUnits,
+          totalStockValue,
+          inStockProductsCount,
+          lowStockProductsCount,
+          outOfStockProductsCount,
+          draftStockUnits,
         },
         topProducts,
         topCategories,
         topBuyers,
+        inventoryProducts,
       },
       {
         headers: {
